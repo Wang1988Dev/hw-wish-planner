@@ -1,0 +1,96 @@
+{
+  "name": "USB转TTL串口小板",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-22 14:34:10",
+  "updated_at": "2026-12-22 14:34:10",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "CH340C USB转TTL串口小板，Type-C 5V供电（CC下拉5.1k），500mA自恢复保险丝，USBLC6-2SC6 ESD防护，TXD/RXD/DTR/RTS排针引出，5V电平。由许愿式硬件开发助手规划生成。",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "9c815d4b5f56bb6c",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "bafc95e286027944": {
+        "uuid": "bafc95e286027944",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "5f71f947e49eb143": {
+        "uuid": "5f71f947e49eb143",
+        "name": "Schematic1",
+        "board": "bafc95e286027944",
+        "source": "",
+        "version": "1797950084081",
+        "updateTime": 1797950084081
+      }
+    },
+    "sheets": {
+      "906c310e908c6dbf": {
+        "uuid": "906c310e908c6dbf",
+        "title": "P1",
+        "schematic_uuid": "5f71f947e49eb143",
+        "zIndex": 1,
+        "source": "",
+        "version": "1797950084081",
+        "updateTime": 1797950084081
+      }
+    },
+    "pcbs": {
+      "03f54f4eebbe7612": {
+        "uuid": "03f54f4eebbe7612",
+        "title": "PCB1",
+        "board": "bafc95e286027944",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1797950513006",
+        "updateTime": 1797950513006
+      }
+    },
+    "panels": {
+      "b2ea3d082069dd91": {
+        "uuid": "b2ea3d082069dd91",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "9c815d4b5f56bb6c",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  }
+}
