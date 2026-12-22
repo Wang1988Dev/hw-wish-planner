@@ -16,14 +16,25 @@
 import csv, io, json, re
 
 def expand_ref(ref: str, qty: int) -> list:
-    """'R1-R8' -> [R1..R8]；'U1' -> [U1]。与 qty 不符时以区间为准并截断/补齐校验。"""
+    """'R1-R8' -> [R1..R8]；'U1' -> [U1]。区间与 qty 不符直接报错，
+    不静默截断/丢件（导出少件比报错更危险）。"""
     m = re.fullmatch(r"([A-Za-z]+)(\d+)(?:-([A-Za-z]+)(\d+))?", ref or "")
     if not m:
-        return [ref]
+        raise ValueError(f"位号格式无法解析: {ref!r}")
     prefix, start = m.group(1), int(m.group(2))
+    if m.group(3) and m.group(3) != prefix:
+        raise ValueError(f"位号区间前缀不一致: {ref!r}")
     end = int(m.group(4)) if m.group(4) else start
     refs = [f"{prefix}{i}" for i in range(start, end + 1)]
-    return refs[:qty] if len(refs) >= qty else refs
+    if len(refs) != qty:
+        raise ValueError(f"位号区间 {ref!r} 共{len(refs)}个与数量{qty}不符")
+    return refs
+
+def _warn_prefix(r: dict) -> str:
+    """安全警告内嵌导出文件：BOM 的 Description / 网表的 DESCRIPTION 前缀。
+    不改嘉立创推荐列序、不加伪元件，导入后在 EDA 里仍可见。"""
+    warnings = r.get("warnings") or []
+    return f"【安全警告：{'；'.join(warnings)}】" if warnings else ""
 
 def _pins(package: str) -> str:
     # SOT-223/TO-220 等后缀是封装系列号而非引脚数，不猜，留空；
@@ -42,7 +53,7 @@ def to_bom_csv(r: dict, lcsc_codes: dict | None = None) -> str:
     for p in r["parts"]:
         refs = expand_ref(p["ref"], p["qty"])
         code = p.get("online_lcsc_code") or lcsc_codes.get(p["name"], "")
-        w.writerow([f"{p['name']} {p['spec']}".strip(), p["role"],
+        w.writerow([f"{p['name']} {p['spec']}".strip(), _warn_prefix(r) + p["role"],
                     ",".join(refs), p["package"], p["name"],
                     _pins(p["package"]), len(refs), code])
     return buf.getvalue()
@@ -60,7 +71,7 @@ def to_netlist(r: dict) -> str:
             lines += ["[", "DESIGNATOR", ref,
                       "FOOTPRINT", p["package"],
                       "PARTTYPE", p["name"],
-                      "DESCRIPTION", f"{p['spec']} {p['role']}".strip(),
+                      "DESCRIPTION", _warn_prefix(r) + f"{p['spec']} {p['role']}".strip(),
                       "]"]
     return "\n".join(lines) + "\n"
 
@@ -107,32 +118,42 @@ def to_schematic_json(r: dict, lcsc_codes: dict | None = None) -> str:
     return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
 
 # --- 校验（供测试与自检；只验结构，不冒充嘉立创客户端导入结果） ---
-def validate_bom_csv(text: str) -> list:
-    rows = list(csv.reader(io.StringIO(text)))
+def validate_bom_csv(text: str, warnings: list | None = None) -> list:
+    rows = list(csv.reader(io.StringIO(text or "")))
     errors = []
     if not rows or rows[0] != ["Comment", "Description", "Designator", "Footprint",
                                "LibRef", "Pins", "Quantity", "编号"]:
         errors.append("BOM表头不是嘉立创推荐列序")
+    data_rows = [row for row in rows[1:] if any(c.strip() for c in row)]
+    if not data_rows:
+        errors.append("BOM无数据行（空BOM不得通过校验）")
     seen = []
-    for row in rows[1:]:
+    for row in data_rows:
         if len(row) != 8:
             errors.append(f"BOM行列数!=8: {row}"); continue
         refs = [x for x in row[2].split(",") if x]
         try:
-            qty_ok = int(row[6]) == len(refs)
+            qty = int(row[6]); qty_ok = qty == len(refs) and qty >= 1
         except ValueError:
             qty_ok = False
         if not qty_ok:
-            errors.append(f"Quantity与位号数不符: {row[2]}")
-        if not row[0] or not row[3]:
-            errors.append(f"Comment/Footprint为空: {row}")
+            errors.append(f"Quantity与位号数不符或<1: {row[2]}")
+        if not refs:
+            errors.append(f"Designator为空: {row}")
+        if not row[0] or not row[3] or not row[4]:
+            errors.append(f"Comment/Footprint/LibRef为空: {row}")
+        if row[5] and not row[5].isdigit():
+            errors.append(f"Pins不是数字: {row}")
+        for w in warnings or []:
+            if w not in row[1]:
+                errors.append(f"BOM行未内嵌安全警告: {row[2]}")
         seen += refs
     if len(seen) != len(set(seen)):
         errors.append("BOM位号重复")
     return errors
 
-def validate_netlist(text: str) -> list:
-    lines = [x for x in text.splitlines() if x.strip()]
+def validate_netlist(text: str, warnings: list | None = None) -> list:
+    lines = [x for x in (text or "").splitlines() if x.strip()]
     errors = []
     if not lines or lines[0] != "PROTEL NETLIST 2.0":
         errors.append("网表首行不是 PROTEL NETLIST 2.0")
@@ -149,10 +170,15 @@ def validate_netlist(text: str) -> list:
                 errors.append("元件段字段不完整"); break
             block[lines[i]] = lines[i + 1]; i += 2
         i += 1
-        for k in ("DESIGNATOR", "FOOTPRINT", "PARTTYPE"):
+        for k in ("DESIGNATOR", "FOOTPRINT", "PARTTYPE", "DESCRIPTION"):
             if not block.get(k):
                 errors.append(f"元件段缺 {k}: {block}")
+        for w in warnings or []:
+            if w not in block.get("DESCRIPTION", ""):
+                errors.append(f"网表元件未内嵌安全警告: {block.get('DESIGNATOR', '')}")
         refs.append(block.get("DESIGNATOR", ""))
+    if not refs:
+        errors.append("网表无元件段（空网表不得通过校验）")
     if len(refs) != len(set(refs)):
         errors.append("网表位号重复")
     return errors
@@ -165,9 +191,17 @@ def validate_schematic_json(text: str) -> list:
     errors = []
     if doc.get("schema") != "hw-wish-planner/schematic-json":
         errors.append("schema标识不符")
-    refs = [c.get("designator", "") for c in doc.get("components", [])]
-    if not refs or len(refs) != len(set(refs)):
-        errors.append("components为空或位号重复")
+    if not doc.get("title"):
+        errors.append("title为空")
+    if not isinstance(doc.get("warnings"), list):
+        errors.append("warnings缺失（安全警告不得省略）")
+    components = doc.get("components", [])
+    refs = [c.get("designator", "") for c in components if isinstance(c, dict)]
+    if not refs or len(refs) != len(components) or len(refs) != len(set(refs)) or not all(refs):
+        errors.append("components为空或位号重复/为空")
+    for c in components:
+        if isinstance(c, dict) and (not c.get("name") or not c.get("footprint")):
+            errors.append(f"component缺name/footprint: {c}")
     if doc.get("nets") != [] or "未生成" not in doc.get("net_status", ""):
         errors.append("nets/net_status未如实标注未生成")
     if not doc.get("import_steps"):

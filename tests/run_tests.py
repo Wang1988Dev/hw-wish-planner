@@ -36,6 +36,21 @@ BOUNDARY = [
   ("边界15 串口屏不误匹配", "做一个串口屏，带触摸", "通用小板（需求未匹配模板）", None, None),
   ("边界16 千分位电流超限", "做一块直流电机驱动板，电机电流5,000mA", "直流电机驱动板", "电流超限", None),
   ("边界17 中文数字电压", "做一个ESP32节点，二十四伏供电", "ESP32温湿度联网节点", "电压不匹配", None),
+  ("边界18 否定句不使用", "不使用继电器，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界19 否定句后置", "继电器不要，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界20 否定不吞功能", "不用继电器的ESP32温湿度节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界21 LoRa868频段不匹配", "做一个LoRa远距离传感节点，868MHz", "LoRa远距离传感节点", "频段不匹配", None),
+  ("边界22 LoRa470天线参数", "做一个LoRa节点，470MHz", "LoRa远距离传感节点", "频段参数", None),
+  ("边界23 磷酸铁锂不套TP4056", "做一块磷酸铁锂电池供电的555呼吸灯板，Type-C充电", "555呼吸灯板", "磷酸铁锂不适用", None),
+  ("边界24 串联锂电不套TP4056", "做一块两节18650串联供电的555呼吸灯板，Type-C充电", "555呼吸灯板", "串联锂电池不适用", None),
+  ("边界25 升压不套降压模板", "做一个升压电源模块，3.7V转5V", "DC-DC降压电源模块", "升压需求不适用", None),
+  ("边界26 ESP32低压输入", "做一个ESP32节点，3.3V供电", "ESP32温湿度联网节点", "低压输入", None),
+  ("边界27 中文九伏", "做一个ESP32节点，九伏供电", "ESP32温湿度联网节点", "电压不匹配", None),
+  ("边界28 全角电压", "做一个ESP32节点，２４Ｖ供电", "ESP32温湿度联网节点", "电压不匹配", None),
+  ("边界29 千伏高压", "做一个ESP32节点，1kV供电", "ESP32温湿度联网节点", "市电/高压", None),
+  ("边界30 中文十安", "做一块直流电机驱动板，电机电流十安", "直流电机驱动板", "电流超限", None),
+  ("边界31 容量不误报电流", "做一块555呼吸灯板，锂电池5000mAh，Type-C充电", "555呼吸灯板", None, "电流超限"),
+  ("边界32 超长尾巴不解析", "无"*2100 + "220V市电", "通用小板（需求未匹配模板）", "过长", "市电/高压"),
 ]
 
 def main():
@@ -136,6 +151,22 @@ def main():
         and ef._pins("SOT-23-6+TSSOP-8") == ""))
     export_checks.append(("导出3 CLI bom-csv表头",
         r_cli.returncode == 0 and r_cli.stdout.startswith("Comment,Description,Designator,Footprint")))
+    r_hv = hw_plan.plan("做一块220V市电供电的555呼吸灯板")
+    export_checks.append(("导出5 高压警告内嵌导出文件",
+        bool(r_hv["warnings"])
+        and not ef.validate_bom_csv(ef.to_bom_csv(r_hv, codes), r_hv["warnings"])
+        and not ef.validate_netlist(ef.to_netlist(r_hv), r_hv["warnings"])
+        and "高压" in hw_plan.to_csv(r_hv)))
+    try:
+        ef.expand_ref("R1", 8); expand_raises = False
+    except ValueError:
+        expand_raises = True
+    export_checks.append(("导出6 空内容校验拒绝",
+        bool(ef.validate_bom_csv("Comment,Description,Designator,Footprint,LibRef,Pins,Quantity,编号\n"))
+        and bool(ef.validate_netlist("PROTEL NETLIST 2.0\n"))
+        and bool(ef.validate_schematic_json('{"schema":"hw-wish-planner/schematic-json",'
+                    '"components":[{"designator":"U1"}],"nets":[],"net_status":"未生成","import_steps":["x"]}'))
+        and expand_raises))
     for label, passed in export_checks:
         print(f"{'PASS' if passed else 'FAIL'} {label}")
         failed += 0 if passed else 1

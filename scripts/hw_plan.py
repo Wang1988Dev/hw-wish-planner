@@ -207,18 +207,57 @@ def _assign_refs(parts):
         out.append(dc_replace(part, ref=ref))
     return out
 
+_CN_DIGITS = {"零":0,"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9}
+def _parse_cn_number(s: str):
+    """中文数字（千以内）-> 数值，如 九/十八/二十四/三百八十/一千；无法解析返回 None。"""
+    if not s or any(c not in _CN_DIGITS and c not in "十百千" for c in s):
+        return None
+    total, num = 0, 0
+    for c in s:
+        if c in _CN_DIGITS:
+            num = _CN_DIGITS[c]
+        else:
+            unit = {"十":10,"百":100,"千":1000}[c]
+            total += (num or 1) * unit
+            num = 0
+    return total + num
+
+def _cn_values(req: str, unit: str) -> list:
+    return [v for v in (_parse_cn_number(m.group(1))
+            for m in re.finditer(r"([零一二两三四五六七八九十百千]+)\s*" + unit, req))
+            if v is not None]
+
+_NEG_BEFORE = re.compile(
+    r"(不要|不用|无需|不需要|不含|不做|不想要|不使用|不采用|不加|别用|别加|不带|没有|"
+    r"没必要|禁止|避免|去掉|排除|非|without|no|not)\s*(用|使用|加|做|要)?\s*$", re.I)
+_NEG_AFTER = re.compile(r"^\s*(就)?(不要|不用|别用|不行|免了)")
+
+def _template_matches(tpl: dict, text: str) -> bool:
+    """模板命中且未被紧邻否定词否定：「不用继电器」「继电器不要」「without relay」
+    不选继电器模板；否定只作用于紧邻的命中，不吞掉同句其余功能
+    （「不用继电器的ESP32节点」仍选 ESP32）。"""
+    for m in re.finditer(tpl["pattern"], text, re.I):
+        if _NEG_BEFORE.search(text[:m.start()]) or _NEG_AFTER.search(text[m.end():]):
+            continue
+        return True
+    return False
+
 def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
     """fetcher(source)->dict 仅供离线测试注入；默认用 fetch_online_price 真实请求。"""
     warnings, questions = [], []
-    req = requirement or ""
-    req_num = re.sub(r"(?<=\d),(?=\d)", "", req)  # 5,000mA -> 5000mA
+    # 全角数字/字母归一（２４Ｖ -> 24V，只动字母数字不动中文标点）；
+    # 截断先于一切解析，模板/电压/警告口径一致，requirement 回显同为截断后文本，
+    # 不出现「警告来自已截掉的尾巴」。
+    req = (requirement or "").translate(str.maketrans(
+        "０１２３４５６７８９ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ",
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"))
     if len(req) > 2000:
         warnings.append("需求文本过长：已截取前2000字解析，请精简需求后重新规划")
         req = req[:2000]
-    # 否定句不参与模板匹配：「不用继电器，做ESP32节点」不应选继电器模板
-    match_text = re.sub(r"(不要|不用|无需|不需要|不含|不做|不想要|别用|不带|没有|去掉|排除)[^，。；;,.]*", "", req)
+    req_num = re.sub(r"(?<=\d),(?=\d)", "", req)  # 5,000mA -> 5000mA
+    match_text = req
     matched = [t for t in sorted(TEMPLATES, key=lambda t: t["priority"])
-               if re.search(t["pattern"], match_text, re.I)]
+               if _template_matches(t, match_text)]
     # LoRa传感节点自带温湿度采集：仅因"温湿度"命中的ESP32模板不算多功能冲突
     if any(t["title"].startswith("LoRa") for t in matched):
         matched = [t for t in matched if not (t["title"].startswith("ESP32")
@@ -244,9 +283,9 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
             not re.search(r"充电|type-?c|charg", req, re.I)
             or not (tpl and "tp4056" in tpl["keys"])):
         warnings.append("涉及锂电池：须确认充电管理与保护电路（本模板未含充电/保护时须另行设计）")
-    _cn_volts = {"十二":12,"二十四":24,"三十六":36,"四十八":48,"一百一十":110,"二百二十":220,"三百八十":380}
-    volts_cn = [v for k, v in _cn_volts.items() if re.search(k + r"\s*[vV伏]", req)]
-    volts_pre = [float(m.group(1)) for m in re.finditer(r"(\d+(?:\.\d+)?)\s*[vV伏](?!AC)", req_num)] + volts_cn
+    volts_pre = ([float(m.group(1)) for m in re.finditer(r"(\d+(?:\.\d+)?)\s*[vV伏](?!AC)", req_num)]
+                 + [float(m.group(1)) * 1000 for m in re.finditer(r"(\d+(?:\.\d+)?)\s*[kK][vV]", req_num)]
+                 + _cn_values(req, r"[vV伏]"))
     if re.search(r"220|380|市电|高压|强电|mains|high voltage|\d+\s*VAC", req, re.I) or (volts_pre and max(volts_pre) > 60):
         warnings.append("涉及市电/高压：本工具不做高压设计，须由专业人员设计并做安规评估")
     elif tpl and tpl["title"].startswith("继电器") and re.search(r"电灯|灯具|插座|家电|空调|热水器|电饭煲", req):
@@ -255,14 +294,46 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
     volts = volts_pre
     if tpl and volts and max(volts) > tpl["max_input_v"]:
         warnings.append(f"电压不匹配风险：需求提到{max(volts):.0f}V，本模板按最高约{tpl['max_input_v']:.0f}V输入设计，须确认降压/隔离方案后再打板")
-    watts = [float(w) for w in re.findall(r"(\d+(?:\.\d+)?)\s*[wW瓦]", req_num)]
-    amps = [float(a) for a in re.findall(r"(\d+(?:\.\d+)?)\s*[aA安](?![a-zA-Z])", req_num)]
-    amps += [float(a)/1000 for a in re.findall(r"(\d+(?:\.\d+)?)\s*(?:mA|毫安)", req_num)]
+    watts = ([float(w) for w in re.findall(r"(\d+(?:\.\d+)?)\s*[wW瓦]", req_num)]
+             + [float(w) * 1000 for w in re.findall(r"(\d+(?:\.\d+)?)\s*[kK][wW]", req_num)]
+             + _cn_values(req, r"[wW瓦]"))
+    # 安时/mAh 是容量不是电流，不得误报电流超限
+    amps = [float(a) for a in re.findall(
+        r"(\d+(?:\.\d+)?)\s*(?:[aA](?![a-zA-Z])|安培|安(?!时))", req_num)]
+    amps += [float(a)/1000 for a in re.findall(r"(\d+(?:\.\d+)?)\s*(?:mA(?![hH])|毫安(?!时))", req_num)]
+    amps += _cn_values(req, r"(?:安培|安(?!时))")
     est_ma = sum(p.current_ma * p.qty for p in parts)
     if watts and max(watts) > 30:
         warnings.append(f"功耗超限风险：需求功率{max(watts):.0f}W超出小板模板范围，须做热设计与载流核算")
     if amps and max(amps) > 3 and "触点" not in req:
         warnings.append(f"电流超限风险：需求电流{max(amps):.1f}A超出模板器件额定（驱动/降压多为≤3A），须换大功率器件并加宽走线")
+    # 模板参数盲区：选型与需求参数不符时必须警告，不能静默套用
+    if re.search(r"磷酸铁锂|lifepo4|\blfp\b", req, re.I):
+        warnings.append("磷酸铁锂不适用本模板充电/保护：TP4056浮充4.2V、DW01过充保护4.30V，"
+                        "而磷酸铁锂满充约3.65V，禁止直接套用，须换磷酸铁锂专用充电与保护电路")
+    if tpl and "tp4056" in tpl["keys"] and re.search(
+            r"(两节|二节|2节|2s|两串|串联).{0,8}(锂|18650|21700)|(锂|18650|21700).{0,8}串联", req, re.I):
+        warnings.append("串联锂电池不适用TP4056：TP4056仅单节充电，串联电芯须均衡充电与串联保护，禁止直接套用")
+    if tpl and tpl["title"].startswith("LoRa"):
+        freqs = [float(f) for f in re.findall(r"(\d+(?:\.\d+)?)\s*(?:MHz|兆赫)", req_num, re.I)]
+        for f in freqs:
+            if f < 410 or f > 525:
+                warnings.append(f"频段不匹配风险：需求{f:.0f}MHz超出Ra-02(SX1278)410-525MHz范围，"
+                                "须换对应频段模组（如868/915MHz用SX1276类）与天线，并核对当地法规")
+            elif f != 433:
+                warnings.append(f"频段参数风险：需求{f:.0f}MHz在Ra-02范围内，但模板天线为433MHz，"
+                                "须按实际频段选天线并核对当地法规与占空比")
+    _boost_pair = re.search(r"(\d+(?:\.\d+)?)\s*[vV伏]?\s*转\s*(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
+    if (tpl is None or tpl["title"].startswith("DC-DC")) and (
+            re.search(r"升压|boost", req, re.I)
+            or (_boost_pair and float(_boost_pair.group(2)) > float(_boost_pair.group(1)))):
+        warnings.append("升压需求不适用降压模板：MP1584为降压拓扑不能升压，须改升压（Boost）拓扑重新选型")
+    if tpl and "ams1117" in tpl["keys"]:
+        low_in = [float(m.group(1)) for m in re.finditer(
+            r"(\d+(?:\.\d+)?)\s*[vV伏]\s*(?:供电|输入|电源)", req_num)]
+        if low_in and max(low_in) <= 3.6:
+            warnings.append(f"低压输入风险：需求以{max(low_in):.1f}V供电，但AMS1117-3.3要求输入≥4.6V，"
+                            "须绕过LDO直供3.3V轨并确认电源供电能力（ESP32须≥500mA）")
     total = round(sum(p.subtotal for p in parts), 2)
     total_lo = round(sum(p.qty*p.price_low for p in parts), 2)
     total_hi = round(sum(p.qty*p.price_high for p in parts), 2)
@@ -301,7 +372,7 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
         online["bom_total_mixed_cny"] = round(mixed, 2)
         online["note"] = (f"在线核价 {online['ok_count']} 件成功、{online['fallback_count']} 件回退估算；"
                           "混合总价=已核价器件公开页价+其余器件估算中值，非整单报价")
-    return {"requirement": requirement or "", "title": title,
+    return {"requirement": req, "title": title,
             "parts": part_dicts, "online_price": online,
             "bom_total_cny_estimate": total, "bom_total_range_cny": [total_lo, total_hi],
             "estimated_current_ma": est_ma,
@@ -320,7 +391,9 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
                             "关键器件参数已按公开datasheet核对（见docs/器件参数核对表.md），但克隆料/分档料参数有差异，下单前核对具体料号手册；量产前须实测温升、纹波与EMC"]}
 
 def to_markdown(r: dict) -> str:
-    req_echo = " ".join(str(r["requirement"]).split())[:300]
+    req_echo = " ".join(str(r["requirement"]).split())
+    if len(req_echo) > 300:
+        req_echo = req_echo[:300] + "…（需求回显已截断，解析口径见警告）"
     lines = [f"# {r['title']}", "", f"需求：{req_echo}", "", "## 电源树", ""]
     lines += [f"- {x}" for x in r["power_tree"]]
     lines += ["", "## 器件选型与BOM成本估算", "",
@@ -357,11 +430,13 @@ def to_markdown(r: dict) -> str:
 def to_csv(r: dict) -> str:
     buf = io.StringIO(); w = csv.writer(buf)
     w.writerow(["ref","name","spec","package","qty","price_low_cny","price_high_cny","subtotal_cny","alt","role",
-                "online_price_cny","online_lcsc_code","online_price_status","online_price_url","online_price_checked_at"])
+                "online_price_cny","online_lcsc_code","online_price_status","online_price_url","online_price_checked_at",
+                "warnings"])
+    warn_text = "；".join(r.get("warnings", []))
     for p in r["parts"]:
         w.writerow([p["ref"],p["name"],p["spec"],p["package"],p["qty"],p["price_low"],p["price_high"],p["subtotal_cny"],p["alt"],p["role"],
                     p.get("online_price_cny",""),p.get("online_lcsc_code",""),p.get("online_price_status",""),
-                    p.get("online_price_url",""),p.get("online_price_checked_at","")])
+                    p.get("online_price_url",""),p.get("online_price_checked_at",""), warn_text])
     return buf.getvalue()
 
 def main(argv=None):
@@ -386,6 +461,8 @@ def main(argv=None):
         if a.format == "netlist":
             print("注意：netlist仅含元件段、无网络段（规划层无引脚连接数据），"
                   "导入嘉立创EDA专业版PCB后须补原理图连线，禁止直接打板。", file=sys.stderr)
+        for w in r["warnings"]:
+            print(f"警告：{w}（已内嵌导出文件）", file=sys.stderr)
     else:
         out = {"md": to_markdown, "csv": to_csv}.get(a.format, lambda x: json.dumps(x, ensure_ascii=False, indent=2))(r)
     if a.output:
