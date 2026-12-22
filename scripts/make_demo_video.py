@@ -78,7 +78,7 @@ segs.append((slide("01 · 使用场景","目标用户：硬件初学者与创客
 out555=run(["python3","scripts/hw_plan.py","做一块锂电池供电的555呼吸灯板，要能Type-C充电"])
 p,sub=terminal("02 · 真实操作演示","真实输入与可核验结果：电源树、BOM 4.27元(2.72-5.75)、关键计算",
   'python3 scripts/hw_plan.py "做一块锂电池供电的555呼吸灯板，要能Type-C充电"',out555,"s02.png")
-segs.append((p,35,sub,True))
+segs.append((p,30,sub,True))
 out_hv=run(["python3","scripts/hw_plan.py","做一块220V市电供电的板子"])
 p,sub=terminal("03 · 异常处理","异常处理：涉及220V市电——明确警告，不给高压设计",
   'python3 scripts/hw_plan.py "做一块220V市电供电的板子"',out_hv,"s03.png")
@@ -99,7 +99,7 @@ out_tests=run(["python3","tests/run_tests.py"])
 m=re.search(r"结果：(\d+/\d+) 通过", out_tests); assert m, out_tests[-200:]; TEST_RESULT=m.group(1)
 p,sub=terminal("04 · 复现方法",f"复现：Python 3.10+ 无第三方依赖，一条命令全部测试——{TEST_RESULT} 通过",
   "python3 tests/run_tests.py",out_tests,"s06.png")
-segs.append((p,25,sub,True))
+segs.append((p,22,sub,True))
 exp=""
 for fmt in ["bom-csv","netlist","schematic-json"]:
     o=run(["python3","scripts/hw_plan.py","做一块锂电池供电的555呼吸灯板，要能Type-C充电","--format",fmt])
@@ -112,7 +112,7 @@ segs.append((slide("05 · 完成情况","四块板已实测落图：ERC/DRC/飞�
   ["555呼吸灯板：24器件/19网络，267走线/19过孔，ERC 0 / DRC 0",
    "ESP32温湿度节点：21器件/12网络，205走线/10过孔，ERC 0 / DRC 0",
    "RS485通信小板：22器件/15网络，242走线/19过孔，ERC 0 / DRC 0",
-   "CH340C USB转TTL：12器件/13网络，228走线/29过孔，ERC 0 / DRC 0"],"s08.png"),20,None,False))
+   "CH340C USB转TTL：12器件/13网络，228走线/29过孔，ERC 0 / DRC 0"],"s08.png"),18,None,False))
 gerber=run(["bash","-c","ls examples/eprj3-555/exports/ examples/eprj3-esp32/exports/ examples/eprj3-rs485/exports/ examples/eprj3-ch340/exports/ && unzip -l examples/eprj3-555/exports/555-breathing-light_Gerber.zip"])
 p,sub=terminal("05 · 完成情况","制造文件齐全：Gerber + 钻孔 + BOM + 坐标（555现行267走线/19过孔）",
   "ls examples/eprj3-*/exports/ && unzip -l …555…Gerber.zip",gerber,"s09.png")
@@ -145,16 +145,16 @@ for i,(png,dur,sub,scroll) in enumerate(segs):
             f"[bg][1:v]overlay=0:985,format=yuv420p[v]")
         cmd=["ffmpeg","-y","-v","error","-loop","1","-t",str(dur),"-i",str(png),
              "-loop","1","-t",str(dur),"-i",str(sp),
-             "-filter_complex",vf,"-map","[v]","-r","30","-c:v","libx264","-preset","ultrafast","-crf","20",str(out)]
+             "-filter_complex",vf,"-map","[v]","-r","30","-c:v","libx264","-preset","ultrafast","-crf","23",str(out)]
     else:
         cmd=["ffmpeg","-y","-v","error","-loop","1","-t",str(dur),"-i",str(png),
-             "-vf","fps=30,format=yuv420p","-r","30","-c:v","libx264","-preset","ultrafast","-crf","20",str(out)]
+             "-vf","fps=30,format=yuv420p","-r","30","-c:v","libx264","-preset","ultrafast","-crf","23",str(out)]
     subprocess.run(cmd,check=True)
     print(out,dur)
 lst=OUT/"list.txt"; lst.write_text("".join(f"file '{f}'\n" for f in seg_files))
 subprocess.run(["ffmpeg","-y","-v","error","-f","concat","-safe","0","-i",str(lst),
-                "-i",str(ROOT/"demo-video.mp4"),
-                "-map","0:v","-map","1:a","-c:v","copy","-c:a","aac","-shortest",
+                "-stream_loop","-1","-i",str(ROOT/"demo-video.mp4"),
+                "-map","0:v","-map","1:a","-c:v","copy","-c:a","aac","-t",str(total),
                 "/tmp/demo-video-new.mp4"],check=True)
 print("done /tmp/demo-video-new.mp4")
 if "--install" in sys.argv:
