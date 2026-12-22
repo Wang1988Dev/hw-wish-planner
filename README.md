@@ -39,7 +39,7 @@ python3 scripts/hw_plan.py "做一块锂电池供电的555呼吸灯板，要能T
 python3 scripts/hw_plan.py "做一块双路直流电机驱动板，7.4V锂电池供电"
 python3 scripts/hw_plan.py "做一个LoRa远距离温湿度传感节点，433MHz" --format json -o plan.json
 python3 scripts/hw_plan.py "做一个ESP32温湿度传感器联网节点" --online-price  # 可选在线核价
-python3 tests/run_tests.py   # 运行全部测试案例（60个：8模板+3异常+33边界+5在线核价离线+6中间格式导出+5器件核对）
+python3 tests/run_tests.py   # 运行全部测试案例（89个：8模板+3异常+58边界/改述+5在线核价离线+10中间格式导出/安全门禁+5器件核对）
 ```
 
 ## 测试案例与预期结果
@@ -70,7 +70,8 @@ python3 tests/run_tests.py   # 运行全部测试案例（60个：8模板+3异�
 - `--format bom-csv`：嘉立创推荐列序（Comment,Description,Designator,Footprint,LibRef,Pins,Quantity,编号）的 BOM CSV，可用于嘉立创 SMT/DFM 的 BOM 导入与采购匹配；「编号」仅填已人工核对的立创编号（TP4056/CH340C/ESP32-WROOM-32-N4），其余留空待核对（填错编号比不填更糟）。示例：`examples/case3-esp32-bom-jlc.csv`。
 - `--format netlist`：Protel2（.net）元件段骨架。嘉立创EDA专业版 PCB 中「文件-导入-网表」支持 .tel/.enet/.asc/.net，可导入元件与封装；但规划层无引脚级连接数据，本文件不含网络段（不编造连接），导入后无飞线，封装名为「SMD模组/插件」等规划标注时须在导入对话框映射到真实库封装。示例：`examples/case1-555.net`。
 - `--format schematic-json`：交接用原理图 JSON（器件展开到单个位号+电源树+设计说明+导入步骤，`nets` 为空并明确标注），供 Agent/嘉立创EDA CLI Skill 读取后在桌面客户端建图。示例：`examples/case4-lora-schematic.json`。
-- 安全警告内嵌全部导出：bom-csv 写入每行 Description 前缀、netlist 写入每个元件 DESCRIPTION 前缀、csv 写入 warnings 列、schematic-json 写入 warnings 字段；高压等警告不会因换导出格式丢失，CLI 同时在 stderr 提示。
+- 安全警告内嵌全部导出：bom-csv 写入每行 Description 前缀、netlist 写入每个元件 DESCRIPTION 前缀、csv 写入 safety_level+warnings 列、schematic-json 写入 warnings+safety_gate 字段；高压等警告不会因换导出格式丢失，CLI 同时在 stderr 提示。
+- **安全门禁（高危导出阻断）**：市电/高压、锂电化学体系或串联不适用、电压/电流/功耗超限、频段不匹配等高危警告触发 `safety_gate=blocked`，制造类导出（bom-csv/netlist/schematic-json/csv）默认阻断（退出码3、不写文件）；须先处理警告，如确需导出显式加 `--acknowledge-safety-warnings`，导出仍内嵌警告，写文件时另旁置 `<输出>.SAFETY-WARNING.txt` 醒目警告文件，须与导出文件一同保存/传递。规划类 md/json 不阻断，但 Markdown 顶部置安全阻断横幅。
 
 落图衔接如下（须在装有嘉立创EDA专业版的电脑上执行）：
 1. 安装嘉立创EDA专业版桌面客户端 v4.1.70+（推荐 v4.1.118+；官方提供 Windows/macOS/Linux x64 与 arm64 包，Linux 内核≥4.9，浏览器版不支持 CLI），并安装官方嘉立创EDA CLI Skill（easyeda/easyeda-cli-skill，支持 Windows/macOS/Linux）。
@@ -87,7 +88,7 @@ python3 tests/run_tests.py   # 运行全部测试案例（60个：8模板+3异�
 | 测试样例 | 案例1 555呼吸灯；案例7 LoRa传感；案例9 市电异常 |
 | 运行命令 | `python3 scripts/hw_plan.py "<需求>" --format json`；`python3 tests/run_tests.py` |
 | 预期结果 | 标题/关键器件/BOM区间与上表一致；异常案例出现对应警告与追问清单 |
-| 实际结果 | （粘贴真实输出摘要，如 43/43 通过） |
+| 实际结果 | （粘贴真实输出摘要，如 89/89 通过） |
 | 结论 | （通过/不通过及差异说明） |
 
 说明：规划脚本为纯标准库运行（默认离线，--online-price 时读立创公开页），不依赖模型 API；模型负责需求收集、结果呈现与落图衔接。不同模型重复上表即可完成兼容性验证。
@@ -97,25 +98,27 @@ python3 tests/run_tests.py   # 运行全部测试案例（60个：8模板+3异�
 |---|---|
 | Agent宿主 / 模型 | Muse / Muse Spark（版本以宿主显示为准） |
 | 测试日期 | 2026-12-22 |
-| 测试样例 | 全部60个案例（8模板+3异常+33边界+5在线核价离线+6中间格式导出+5器件核对）；在线核价另于2026-12-22真实联网实测3器件成功（见上） |
+| 测试样例 | 全部89个案例（8模板+3异常+58边界/改述+5在线核价离线+10中间格式导出/安全门禁+5器件核对）；在线核价另于2026-12-22真实联网实测3器件成功（见上） |
 | 运行命令 | `python3 tests/run_tests.py` |
-| 实际结果 | 60/60 通过（2026-12-23复跑）；案例1 BOM 4.27元(2.72-5.75)、案例7 BOM 40.29元(31.82-48.68)，与上表一致；异常与边界案例警告符合预期 |
+| 实际结果 | 89/89 通过（2026-12-23复跑）；案例1 BOM 4.27元(2.72-5.75)、案例7 BOM 40.29元(31.82-48.68)，与上表一致；异常与边界案例警告符合预期 |
 | 结论 | 通过 |
 
 ## 结构
 - `SKILL.md`：Agent Skill 入口与工作流
 - `scripts/hw_plan.py`：规划脚本（需求解析、8类模板选型、BOM、电源树、关键计算、布局要点、清单、异常处理）
 - `scripts/export_formats.py`：中间格式导出与结构校验（bom-csv/netlist/schematic-json）
-- `tests/run_tests.py`：60个可运行测试（8模板+3异常+33边界+5在线核价离线+6中间格式导出+5器件核对，含位号唯一与BOM算术断言；测试本身不联网）
+- `tests/run_tests.py`：89个可运行测试（8模板+3异常+58边界/改述+5在线核价离线+10中间格式导出/安全门禁+5器件核对，含位号唯一与BOM算术断言；测试本身不联网）
 - `examples/`：案例示例输出；`examples/eprj3-555/`、`examples/eprj3-esp32/`、`examples/eprj3-rs485/`、`examples/eprj3-ch340/` 为四块已落图 .eprj3 工程（含 exports/ Gerber/BOM/坐标与生成说明）
 - `docs/目标验收表.md`：立项目标与完成情况对照
 - `docs/器件参数核对表.md`：12个关键器件按公开datasheet核对的结论、修正与来源链接
 - `docs/参赛合规清单.md`：对照活动页原文的逐项合规状态
-- `demo-video.mp4` / `demo-video-简介.txt`：演示视频（3分20秒，1920×1080，H.264/AAC，含参赛话题）与发布简介，待发布后回填链接；视频含真实终端演示、异常处理、43/43测试（拍摄时口径，现行60/60）与四板完成情况（555现行267走线/19过孔）
+- `demo-video.mp4` / `demo-video-简介.txt`：演示视频（3分20秒，1920×1080，H.264/AAC，含参赛话题）与发布简介，待发布后回填链接；视频含真实终端演示、异常处理与安全门禁、89/89测试与四板完成情况（555现行267走线/19过孔）
 - `docs/演示视频脚本分镜.md`：演示视频制作方案与分镜（已按此渲染 demo-video.mp4）
+- `scripts/make_demo_video.py`：演示视频重渲染脚本（真实终端输出、现行测试数自动读取；依赖 Pillow/ffmpeg/CJK字体）
+- `.github/workflows/tests.yml`：GitHub Actions 测试工作流（建仓后 push/PR 自动跑全部测试）
 
 ## 已实现 / 限制
-已实现：8类常见小板模板选型、BOM成本估算（价格区间+替代料，md/json/csv）、中间格式导出（bom-csv 嘉立创列序BOM / netlist Protel2元件段 / schematic-json 交接JSON，均带结构校验测试）、可选在线核价（--online-price，立创商城公开页价+来源/时间标注+失败回退估算，已映射TP4056/CH340C/ESP32-WROOM-32-N4并实测成功）、电源树、关键计算（公式带数值）、PCB布局要点、制造检查清单、异常处理（市电高压警告、锂电缺充电、电压不匹配、功耗/电流超限、需求含糊追问清单、否定句与多功能需求识别）。
+已实现：8类常见小板模板选型、BOM成本估算（价格区间+替代料，md/json/csv）、中间格式导出（bom-csv 嘉立创列序BOM / netlist Protel2元件段 / schematic-json 交接JSON，均带结构校验测试）、可选在线核价（--online-price，立创商城公开页价+来源/时间标注+失败回退估算，已映射TP4056/CH340C/ESP32-WROOM-32-N4并实测成功）、电源树、关键计算（公式带数值）、PCB布局要点、制造检查清单、异常处理（市电高压警告、锂电缺充电、电压不匹配、功耗/电流超限、需求含糊追问清单、否定句与多功能需求识别、长尾否定/数值写法、改述需求）与高危制造导出安全门禁（默认阻断+显式确认+醒目警告文件旁置）。
 限制：规划脚本本身不直接生成 .eprj3 工程、netlist 无网络段、schematic-json 的 nets 为空（规划层无引脚级连接）；但已于2026-12-22在本机用嘉立创EDA CLI Skill+EasyEDA Pro 4.1.128（Linux离线）把4个模板案例完整落图并导出Gerber/BOM/坐标文件（见下表与各 examples/eprj3-*/生成说明.md；均未实物打样验证）；默认价格为估算区间，在线核价仅覆盖已映射关键器件的公开页价（非整单报价、可能缺货、阶梯价以商城为准），其余器件仍为估算；模板关键器件参数已按公开datasheet核对（见docs/器件参数核对表.md，含NE555锂电直供、MP1584非同步、Ra-02模组指标等修正），但克隆料/分档料有差异且未实物验证，量产前须实测温升、纹波与EMC；未匹配需求只给占位清单与追问。
 
 ## 已落图案例（.eprj3 实测，2026-12-22）

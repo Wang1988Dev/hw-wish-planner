@@ -321,6 +321,11 @@
     "首版建议打样 5 片验证，再决定批量"
   ],
   "warnings": [],
+  "safety_gate": {
+    "level": "none",
+    "critical_warnings": [],
+    "manufacturing_export": "允许导出（警告仍内嵌导出文件）"
+  },
   "import_steps": [
     "安装嘉立创EDA专业版桌面客户端 v4.1.70+（推荐 v4.1.118+；Linux x64/arm64、Windows、macOS 均有官方包，浏览器版不支持 CLI）",
     "新建工程后按 components 在库中选型放置器件（lcsc_code 非空者可按编号定位，为空者须人工核对型号/封装/编号）",

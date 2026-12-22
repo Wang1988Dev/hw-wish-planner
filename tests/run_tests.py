@@ -51,6 +51,31 @@ BOUNDARY = [
   ("边界30 中文十安", "做一块直流电机驱动板，电机电流十安", "直流电机驱动板", "电流超限", None),
   ("边界31 容量不误报电流", "做一块555呼吸灯板，锂电池5000mAh，Type-C充电", "555呼吸灯板", None, "电流超限"),
   ("边界32 超长尾巴不解析", "无"*2100 + "220V市电", "通用小板（需求未匹配模板）", "过长", "市电/高压"),
+  ("边界33 否定长尾免了吧", "继电器这块就免了吧，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界34 否定长尾省略", "省略继电器，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界35 否定长尾英文skip", "skip the relay, make an ESP32 node", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界36 否定长尾英文后置", "relay is not needed, ESP32 node please", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界37 否定不误伤断电", "做继电器板，继电器不要断电保持吸合", "继电器隔离控制板", None, None),
+  ("边界38 中文小数电压低压", "做一个ESP32节点，三点三伏供电", "ESP32温湿度联网节点", "低压输入", None),
+  ("边界39 毫伏电压不匹配", "做一个ESP32节点，9000mV供电", "ESP32温湿度联网节点", "电压不匹配", None),
+  ("边界40 电压区间取最大值", "做一个ESP32节点，9-24V供电", "ESP32温湿度联网节点", "电压不匹配", None),
+  ("边界41 伏特交流高压", "做一个板子，220伏特交流供电", "通用小板（需求未匹配模板）", "市电/高压", None),
+  ("边界42 AC写法高压", "做一个板子，AC220V供电", "通用小板（需求未匹配模板）", "市电/高压", None),
+  ("边界43 中文千瓦功耗", "做一块电机驱动板，电机三千瓦", "直流电机驱动板", "功耗超限", None),
+  ("边界44 中文小数电流", "做一块直流电机驱动板，电机电流三点五安", "直流电机驱动板", "电流超限", None),
+  ("边界45 GHz频段不匹配", "做一个LoRa节点，0.868GHz", "LoRa远距离传感节点", "频段不匹配", None),
+  ("边界46 兆赫兹频段", "做一个LoRa节点，868兆赫兹", "LoRa远距离传感节点", "频段不匹配", None),
+  ("边界47 毫伏低压输入", "做一个ESP32节点，2500mV供电", "ESP32温湿度联网节点", "低压输入", None),
+  ("边界48 中文数字频段", "做一个LoRa节点，八百六十八兆赫", "LoRa远距离传感节点", "频段不匹配", None),
+  ("边界49 433.92不误报", "做一个LoRa节点，433.92MHz", "LoRa远距离传感节点", None, "频段参数"),
+  ("边界50 改述-呼吸小夜灯", "我想做个能用USB-C充电的小夜灯，锂电池供电，灯慢慢呼吸", "555呼吸灯板", None, None),
+  ("边界51 改述-串口调试", "帮我规划一块串口调试小板，电脑USB插上就能连单片机TTL", "USB转TTL串口小板", None, None),
+  ("边界52 改述-WiFi温湿度计", "家里想放个温湿度计，能连WiFi上报，ESP32方案", "ESP32温湿度联网节点", None, None),
+  ("边界53 改述-小车轮子", "小车两个轮子要能正反转调速，7.4V电池", "直流电机驱动板", None, None),
+  ("边界54 改述-继电器台灯", "用单片机隔离开关家里的台灯，要继电器", "继电器隔离控制板", "市电电器", None),
+  ("边界55 改述-Modbus现场", "工业现场Modbus通信，RS485接口小板", "RS485通信小板", None, None),
+  ("边界56 改述-农田LoRa", "农田里几公里外传温湿度，LoRa低功耗节点", "LoRa远距离传感节点", None, None),
+  ("边界57 改述-车载降压", "车载12V降到5V给手机充电的电源模块", "DC-DC降压电源模块", None, None),
 ]
 
 def main():
@@ -167,6 +192,34 @@ def main():
         and bool(ef.validate_schematic_json('{"schema":"hw-wish-planner/schematic-json",'
                     '"components":[{"designator":"U1"}],"nets":[],"net_status":"未生成","import_steps":["x"]}'))
         and expand_raises))
+    # 安全门禁：高危制造导出默认阻断，显式确认后导出+旁置醒目警告文件
+    import tempfile, os
+    hv_req = "做一块220V市电供电的555呼吸灯板"
+    r_block = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"), hv_req,
+                              "--format", "bom-csv"], capture_output=True, text=True)
+    export_checks.append(("导出7 高危导出默认阻断",
+        r_block.returncode == 3 and "已阻断制造类导出" in r_block.stderr
+        and "Comment,Description" not in r_block.stdout
+        and hw_plan.plan(hv_req)["safety_gate"]["level"] == "blocked"))
+    with tempfile.TemporaryDirectory() as td:
+        out_path = os.path.join(td, "hv-bom.csv")
+        r_ack = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"), hv_req,
+                                "--format", "bom-csv", "--acknowledge-safety-warnings",
+                                "-o", out_path], capture_output=True, text=True)
+        warn_path = out_path + ".SAFETY-WARNING.txt"
+        export_checks.append(("导出8 确认后导出+警告文件旁置",
+            r_ack.returncode == 0 and os.path.exists(out_path) and os.path.exists(warn_path)
+            and "安全警告 / SAFETY WARNING" in pathlib.Path(warn_path).read_text(encoding="utf-8")
+            and "安全阻断警告" in pathlib.Path(out_path).read_text(encoding="utf-8")))
+    r_safe = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"),
+                             "做一块锂电池供电的555呼吸灯板，要能Type-C充电",
+                             "--format", "bom-csv"], capture_output=True, text=True)
+    r_csv_block = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"), hv_req,
+                                  "--format", "csv"], capture_output=True, text=True)
+    export_checks.append(("导出10 csv同为制造导出阻断",
+        r_csv_block.returncode == 3 and "已阻断制造类导出" in r_csv_block.stderr))
+    export_checks.append(("导出9 正常需求导出不阻断",
+        r_safe.returncode == 0 and r_safe.stdout.startswith("Comment,Description")))
     for label, passed in export_checks:
         print(f"{'PASS' if passed else 'FAIL'} {label}")
         failed += 0 if passed else 1

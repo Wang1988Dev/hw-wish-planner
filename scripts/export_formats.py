@@ -34,7 +34,11 @@ def _warn_prefix(r: dict) -> str:
     """安全警告内嵌导出文件：BOM 的 Description / 网表的 DESCRIPTION 前缀。
     不改嘉立创推荐列序、不加伪元件，导入后在 EDA 里仍可见。"""
     warnings = r.get("warnings") or []
-    return f"【安全警告：{'；'.join(warnings)}】" if warnings else ""
+    if not warnings:
+        return ""
+    blocked = (r.get("safety_gate") or {}).get("level") == "blocked"
+    label = "⛔安全阻断警告（已显式确认导出，禁止直接打板）" if blocked else "安全警告"
+    return f"【{label}：{'；'.join(warnings)}】"
 
 def _pins(package: str) -> str:
     # SOT-223/TO-220 等后缀是封装系列号而非引脚数，不猜，留空；
@@ -103,6 +107,7 @@ def to_schematic_json(r: dict, lcsc_codes: dict | None = None) -> str:
         "pcb_layout_notes": r["pcb_layout_notes"],
         "manufacturing_checklist": r["manufacturing_checklist"],
         "warnings": r["warnings"],
+        "safety_gate": r.get("safety_gate") or {"level": "caution" if r["warnings"] else "none"},
         "import_steps": [
             "安装嘉立创EDA专业版桌面客户端 v4.1.70+（推荐 v4.1.118+；Linux x64/arm64、"
             "Windows、macOS 均有官方包，浏览器版不支持 CLI）",
@@ -195,6 +200,11 @@ def validate_schematic_json(text: str) -> list:
         errors.append("title为空")
     if not isinstance(doc.get("warnings"), list):
         errors.append("warnings缺失（安全警告不得省略）")
+    gate = doc.get("safety_gate")
+    if not isinstance(gate, dict) or gate.get("level") not in ("none", "caution", "blocked"):
+        errors.append("safety_gate缺失或等级非法（安全门禁不得省略）")
+    elif gate.get("level") == "blocked" and not gate.get("critical_warnings"):
+        errors.append("safety_gate=blocked但critical_warnings为空")
     components = doc.get("components", [])
     refs = [c.get("designator", "") for c in components if isinstance(c, dict)]
     if not refs or len(refs) != len(components) or len(refs) != len(set(refs)) or not all(refs):

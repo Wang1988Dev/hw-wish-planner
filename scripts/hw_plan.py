@@ -122,7 +122,7 @@ def calc_555():
             "ICM7555供电2-18V可由锂电3.0-4.2V直供；双极型NE555/LM555推荐供电4.5-16V，锂电直供低于规格下限，不可直接替代"]
 
 TEMPLATES = [
- dict(pattern=r"555|呼吸灯|breathing", title="555呼吸灯板", supply_v=5.0, max_input_v=6.0, priority=80,
+ dict(pattern=r"555|呼吸灯|呼吸(?!机)|小夜灯|breathing", title="555呼吸灯板", supply_v=5.0, max_input_v=6.0, priority=80,
   keys=["typec","tp4056","protect","battery","ne555","led","mosfet","resistor","capacitor"],
   power_tree=["Type-C 5V（CC1/CC2各经5.1kΩ下拉到GND，否则Type-C电源不输出5V）→ TP4056（输入4.0-8.0V）→ 单节锂电池（浮充4.2V）","锂电池经DW01+8205A保护（TP4056只有充电管理、无过放保护）→ ICM7555 + AO3400 + LED（无稳态振荡驱动）"],
   notes=["ICM7555接成无稳态振荡（2/6脚接定时电容、7脚接R1/R2节点、5脚经10nF接地、4脚RESET接VDD），输出经AO3400驱动LED；AO3400栅极串100Ω并下拉10kΩ防悬空误导通","TP4056：PROG电阻设定充电电流，TEMP不用温度检测时接地，CE接高使能，CHRG/STDBY为开漏输出接LED须串限流电阻，BAT/VCC各就近放10uF电容","调节定时电阻/电容改变呼吸周期"],
@@ -223,14 +223,78 @@ def _parse_cn_number(s: str):
     return total + num
 
 def _cn_values(req: str, unit: str) -> list:
-    return [v for v in (_parse_cn_number(m.group(1))
-            for m in re.finditer(r"([零一二两三四五六七八九十百千]+)\s*" + unit, req))
-            if v is not None]
+    """中文数字+单位，含小数写法：二十四伏 / 三点三伏 / 一点五安。"""
+    out = []
+    for m in re.finditer(r"([零一二两三四五六七八九十百千]+)(?:点([零一二三四五六七八九]+))?\s*" + unit, req):
+        whole = _parse_cn_number(m.group(1))
+        if whole is None:
+            continue
+        if m.group(2):
+            frac = "".join(str(_CN_DIGITS[c]) for c in m.group(2))
+            out.append(float(f"{whole}.{frac}"))
+        else:
+            out.append(whole)
+    return out
+
+def _range_values(req: str, unit_pattern: str) -> list:
+    """区间写法两端都取：9-24V / 9~24伏 / 9至24V，最大值参与超限判定。"""
+    out = []
+    for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(?:[-~～—–]|至|到)\s*(\d+(?:\.\d+)?)\s*" + unit_pattern, req, re.I):
+        out += [float(m.group(1)), float(m.group(2))]
+    return out
 
 _NEG_BEFORE = re.compile(
-    r"(不要|不用|无需|不需要|不含|不做|不想要|不使用|不采用|不加|别用|别加|不带|没有|"
-    r"没必要|禁止|避免|去掉|排除|非|without|no|not)\s*(用|使用|加|做|要)?\s*$", re.I)
-_NEG_AFTER = re.compile(r"^\s*(就)?(不要|不用|别用|不行|免了)")
+    r"(?:千万不要|千万别|请不要|请勿|不要|不用|无需|无须|不需|不需要|不含|不做|不想要|不想用|"
+    r"不打算用|没打算用|不考虑|不用考虑|不使用|不采用|不加|别用|别加|不带|没有|没必要|禁止|"
+    r"避免|去掉|排除|跳过|省略|省去|取消|勿|别|非|"
+    r"without(?:\s+(?:using|a|an|the))?|skip(?:\s+(?:the|a|an))?|"
+    r"omit(?:\s+(?:the|a|an))?|exclude(?:\s+(?:the|a|an))?|no|not)"
+    r"\s*(?:用|使用|加|做|要|考虑)?\s*$", re.I)
+_NEG_AFTER = re.compile(
+    r"^\s*(?:这块|这个|这一块|该功能|功能|模块)?\s*(?:就|先)?\s*"
+    r"(?:免了吧|免了|不用了|不要了|不需要|不用考虑|可以省略|省略掉|省略|算了|"
+    r"不要(?=$|[，。；,.;\s了啦])|不用(?=$|[，。；,.;\s了啦])|别用|不行|pass|skip|omit|"
+    r"is\s+not\s+(?:needed|required)|isn'?t\s+(?:needed|required)|not\s+(?:needed|required))",
+    re.I)
+
+# 高危警告分类：制造类导出（bom-csv/netlist/schematic-json）默认阻断，
+# 须用户显式 --acknowledge-safety-warnings 后才导出，并生成醒目警告文件。
+_CRITICAL_MARKERS = (
+    "市电/高压", "市电电器", "磷酸铁锂不适用", "串联锂电池不适用",
+    "电压不匹配", "低压输入", "功耗超限", "电流超限", "频段不匹配",
+    "升压需求不适用", "涉及锂电池", "禁止直接套用",
+)
+
+def safety_gate(warnings: list) -> dict:
+    critical = [w for w in warnings if any(m in w for m in _CRITICAL_MARKERS)]
+    level = "blocked" if critical else ("caution" if warnings else "none")
+    return {
+        "level": level,
+        "critical_warnings": critical,
+        "manufacturing_export": (
+            "默认阻断：须显式加 --acknowledge-safety-warnings 确认已阅读警告后才导出，"
+            "且导出文件内嵌警告、旁置 SAFETY-WARNING 醒目警告文件"
+            if critical else "允许导出（警告仍内嵌导出文件）"),
+    }
+
+def safety_warning_text(r: dict) -> str:
+    gate = r.get("safety_gate") or safety_gate(r.get("warnings", []))
+    bar = "!" * 72
+    lines = [bar, "!!  安全警告 / SAFETY WARNING — 导出前必须阅读  !!", bar, "",
+             f"需求：{r.get('requirement', '')}",
+             f"规划标题：{r.get('title', '')}",
+             f"安全等级：{gate['level']}",
+             f"制造类导出策略：{gate['manufacturing_export']}", "",
+             "警告明细："]
+    lines += [f"  - {w}" for w in r.get("warnings", [])] or ["  - （无）"]
+    lines += ["",
+              "处置要求：",
+              "  1. 高压/市电部分不得按本规划直接打板，须专业人员设计与安规评估。",
+              "  2. 锂电充电/保护与电芯化学体系、串并联方式不符时禁止套用模板。",
+              "  3. 电压/电流/功耗超限须先改选型与热设计，再重新规划导出。",
+              "  4. 本文件须与导出文件一同保存/传递，不得只转发 BOM/网表而丢弃警告。",
+              "", bar]
+    return "\n".join(lines) + "\n"
 
 def _template_matches(tpl: dict, text: str) -> bool:
     """模板命中且未被紧邻否定词否定：「不用继电器」「继电器不要」「without relay」
@@ -283,24 +347,32 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
             not re.search(r"充电|type-?c|charg", req, re.I)
             or not (tpl and "tp4056" in tpl["keys"])):
         warnings.append("涉及锂电池：须确认充电管理与保护电路（本模板未含充电/保护时须另行设计）")
-    volts_pre = ([float(m.group(1)) for m in re.finditer(r"(\d+(?:\.\d+)?)\s*[vV伏](?!AC)", req_num)]
+    volts_pre = ([float(m.group(1)) for m in re.finditer(
+                      r"(\d+(?:\.\d+)?)\s*(?:[vV](?![a-zA-Z])|伏特|伏)(?!\s*AC)", req_num)]
                  + [float(m.group(1)) * 1000 for m in re.finditer(r"(\d+(?:\.\d+)?)\s*[kK][vV]", req_num)]
-                 + _cn_values(req, r"[vV伏]"))
-    if re.search(r"220|380|市电|高压|强电|mains|high voltage|\d+\s*VAC", req, re.I) or (volts_pre and max(volts_pre) > 60):
+                 + [float(m.group(1)) / 1000 for m in re.finditer(r"(\d+(?:\.\d+)?)\s*m[vV](?![a-zA-Z])", req_num)]
+                 + _range_values(req_num, r"(?:[vV](?![a-zA-Z])|伏特|伏)")
+                 + _cn_values(req, r"(?:伏特|伏)"))
+    if re.search(r"220|380|市电|高压|强电|mains|high voltage|\d+(?:\.\d+)?\s*V\s*AC|"
+                 r"\bAC\s*\d+(?:\.\d+)?\s*V?\b|\d+(?:\.\d+)?\s*(?:伏特|伏)\s*交流|交流电", req, re.I) \
+            or (volts_pre and max(volts_pre) > 60):
         warnings.append("涉及市电/高压：本工具不做高压设计，须由专业人员设计并做安规评估")
-    elif tpl and tpl["title"].startswith("继电器") and re.search(r"电灯|灯具|插座|家电|空调|热水器|电饭煲", req):
+    elif tpl and tpl["title"].startswith("继电器") and re.search(r"电灯|台灯|吊灯|吸顶灯|灯具|插座|家电|空调|热水器|电饭煲", req):
         warnings.append("被控负载可能是市电电器：请确认负载电压与电流，市电侧须做隔离与安规评估，触点按感性负载降额")
     # 电压数值：排除 250VAC 这类触点额定（由高压警告覆盖，不算供电电压）
     volts = volts_pre
     if tpl and volts and max(volts) > tpl["max_input_v"]:
         warnings.append(f"电压不匹配风险：需求提到{max(volts):.0f}V，本模板按最高约{tpl['max_input_v']:.0f}V输入设计，须确认降压/隔离方案后再打板")
-    watts = ([float(w) for w in re.findall(r"(\d+(?:\.\d+)?)\s*[wW瓦]", req_num)]
-             + [float(w) * 1000 for w in re.findall(r"(\d+(?:\.\d+)?)\s*[kK][wW]", req_num)]
-             + _cn_values(req, r"[wW瓦]"))
+    watts = ([float(w) for w in re.findall(r"(\d+(?:\.\d+)?)\s*(?:[wW](?![a-zA-Z])|瓦特|瓦)", req_num)]
+             + [float(w) * 1000 for w in re.findall(
+                 r"(\d+(?:\.\d+)?)\s*(?:[kK][wW]|千瓦)", req_num)]
+             + _cn_values(req, r"(?:瓦特|瓦)")
+             + [v * 1000 for v in _cn_values(req, r"千瓦")])
     # 安时/mAh 是容量不是电流，不得误报电流超限
     amps = [float(a) for a in re.findall(
         r"(\d+(?:\.\d+)?)\s*(?:[aA](?![a-zA-Z])|安培|安(?!时))", req_num)]
     amps += [float(a)/1000 for a in re.findall(r"(\d+(?:\.\d+)?)\s*(?:mA(?![hH])|毫安(?!时))", req_num)]
+    amps += _range_values(req_num, r"(?:[aA](?![a-zA-Z])|安培|安(?!时))")
     amps += _cn_values(req, r"(?:安培|安(?!时))")
     est_ma = sum(p.current_ma * p.qty for p in parts)
     if watts and max(watts) > 30:
@@ -315,12 +387,14 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
             r"(两节|二节|2节|2s|两串|串联).{0,8}(锂|18650|21700)|(锂|18650|21700).{0,8}串联", req, re.I):
         warnings.append("串联锂电池不适用TP4056：TP4056仅单节充电，串联电芯须均衡充电与串联保护，禁止直接套用")
     if tpl and tpl["title"].startswith("LoRa"):
-        freqs = [float(f) for f in re.findall(r"(\d+(?:\.\d+)?)\s*(?:MHz|兆赫)", req_num, re.I)]
+        freqs = ([float(f) for f in re.findall(r"(\d+(?:\.\d+)?)\s*(?:MHz|兆赫兹|兆赫|兆)", req_num, re.I)]
+                 + [float(f) * 1000 for f in re.findall(r"(\d+(?:\.\d+)?)\s*GHz", req_num, re.I)]
+                 + _cn_values(req, r"(?:兆赫兹|兆赫|兆)"))
         for f in freqs:
             if f < 410 or f > 525:
                 warnings.append(f"频段不匹配风险：需求{f:.0f}MHz超出Ra-02(SX1278)410-525MHz范围，"
                                 "须换对应频段模组（如868/915MHz用SX1276类）与天线，并核对当地法规")
-            elif f != 433:
+            elif abs(f - 433) > 1:  # 433.92MHz 等433频段标称写法不误报
                 warnings.append(f"频段参数风险：需求{f:.0f}MHz在Ra-02范围内，但模板天线为433MHz，"
                                 "须按实际频段选天线并核对当地法规与占空比")
     _boost_pair = re.search(r"(\d+(?:\.\d+)?)\s*[vV伏]?\s*转\s*(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
@@ -329,8 +403,11 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
             or (_boost_pair and float(_boost_pair.group(2)) > float(_boost_pair.group(1)))):
         warnings.append("升压需求不适用降压模板：MP1584为降压拓扑不能升压，须改升压（Boost）拓扑重新选型")
     if tpl and "ams1117" in tpl["keys"]:
-        low_in = [float(m.group(1)) for m in re.finditer(
-            r"(\d+(?:\.\d+)?)\s*[vV伏]\s*(?:供电|输入|电源)", req_num)]
+        low_in = ([float(m.group(1)) for m in re.finditer(
+            r"(\d+(?:\.\d+)?)\s*(?:[vV]|伏特|伏)\s*(?:供电|输入|电源)", req_num)]
+            + [float(m.group(1)) / 1000 for m in re.finditer(
+                r"(\d+(?:\.\d+)?)\s*m[vV]\s*(?:供电|输入|电源)", req_num)]
+            + _cn_values(req, r"(?:伏特|伏)\s*(?:供电|输入|电源)"))
         if low_in and max(low_in) <= 3.6:
             warnings.append(f"低压输入风险：需求以{max(low_in):.1f}V供电，但AMS1117-3.3要求输入≥4.6V，"
                             "须绕过LDO直供3.3V轨并确认电源供电能力（ESP32须≥500mA）")
@@ -386,6 +463,7 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
               "下单前在立创商城核对器件库存与实时价格（本估算非报价）",
               "首版建议打样 5 片验证，再决定批量"],
             "clarifying_questions": questions, "warnings": warnings,
+            "safety_gate": safety_gate(warnings),
             "limitations": ["不生成 .eprj3 工程文件；可导出 bom-csv/netlist(仅元件段)/schematic-json(nets为空) 交给嘉立创EDA CLI Skill 与桌面客户端落图连线",
                             "价格为数量级估算区间，非实时报价",
                             "关键器件参数已按公开datasheet核对（见docs/器件参数核对表.md），但克隆料/分档料参数有差异，下单前核对具体料号手册；量产前须实测温升、纹波与EMC"]}
@@ -394,7 +472,15 @@ def to_markdown(r: dict) -> str:
     req_echo = " ".join(str(r["requirement"]).split())
     if len(req_echo) > 300:
         req_echo = req_echo[:300] + "…（需求回显已截断，解析口径见警告）"
-    lines = [f"# {r['title']}", "", f"需求：{req_echo}", "", "## 电源树", ""]
+    lines = [f"# {r['title']}", "", f"需求：{req_echo}", ""]
+    gate = r.get("safety_gate") or {}
+    if gate.get("level") == "blocked":
+        lines += ["> ⛔ **安全阻断：本需求含高危警告，制造类导出默认阻断。**",
+                  "> 须先处理下列警告；如确需导出，须显式加 `--acknowledge-safety-warnings`，"
+                  "导出文件将内嵌警告并旁置 SAFETY-WARNING 醒目警告文件。"]
+        lines += [f"> - ⚠️ {w}" for w in gate.get("critical_warnings", [])]
+        lines += [""]
+    lines += ["## 电源树", ""]
     lines += [f"- {x}" for x in r["power_tree"]]
     lines += ["", "## 器件选型与BOM成本估算", "",
              "| 位号 | 器件 | 规格 | 封装 | 数量 | 单价区间(元) | 小计估算(元) | 替代料 | 作用 |",
@@ -431,12 +517,13 @@ def to_csv(r: dict) -> str:
     buf = io.StringIO(); w = csv.writer(buf)
     w.writerow(["ref","name","spec","package","qty","price_low_cny","price_high_cny","subtotal_cny","alt","role",
                 "online_price_cny","online_lcsc_code","online_price_status","online_price_url","online_price_checked_at",
-                "warnings"])
+                "safety_level","warnings"])
     warn_text = "；".join(r.get("warnings", []))
     for p in r["parts"]:
         w.writerow([p["ref"],p["name"],p["spec"],p["package"],p["qty"],p["price_low"],p["price_high"],p["subtotal_cny"],p["alt"],p["role"],
                     p.get("online_price_cny",""),p.get("online_lcsc_code",""),p.get("online_price_status",""),
-                    p.get("online_price_url",""),p.get("online_price_checked_at",""), warn_text])
+                    p.get("online_price_url",""),p.get("online_price_checked_at",""),
+                    (r.get("safety_gate") or {}).get("level", ""), warn_text])
     return buf.getvalue()
 
 def main(argv=None):
@@ -448,8 +535,28 @@ def main(argv=None):
     ap.add_argument("--online-price", action="store_true",
                     help="可选在线核价：低频单次读立创商城公开商品页价（关键器件），失败回退估算")
     ap.add_argument("-o","--output", help="输出文件路径，缺省打印到标准输出")
+    ap.add_argument("--acknowledge-safety-warnings", action="store_true",
+                    help="确认已阅读高危安全警告，允许制造类导出（bom-csv/netlist/schematic-json）；"
+                         "导出仍内嵌警告，写文件时旁置 .SAFETY-WARNING.txt 醒目警告文件")
     a = ap.parse_args(argv)
+    if a.format in ("bom-csv", "netlist", "schematic-json", "csv") \
+            and not a.acknowledge_safety_warnings:
+        pre = plan(a.requirement)  # 先离线过安全门禁，阻断时不做在线核价请求
+        if pre["safety_gate"]["level"] == "blocked":
+            print(safety_warning_text(pre), file=sys.stderr)
+            print("已阻断制造类导出：先处理高危警告；如确需导出，加 "
+                  "--acknowledge-safety-warnings 显式确认（警告仍内嵌并旁置警告文件）。",
+                  file=sys.stderr)
+            return 3
     r = plan(a.requirement, online_price=a.online_price)
+    gate = r["safety_gate"]
+    manufacturing = a.format in ("bom-csv", "netlist", "schematic-json", "csv")  # csv亦为BOM类导出
+    if manufacturing and gate["level"] == "blocked" and not a.acknowledge_safety_warnings:
+        print(safety_warning_text(r), file=sys.stderr)
+        print("已阻断制造类导出：先处理高危警告；如确需导出，加 "
+              "--acknowledge-safety-warnings 显式确认（警告仍内嵌并旁置警告文件）。",
+              file=sys.stderr)
+        return 3
     if a.format in ("bom-csv", "netlist", "schematic-json"):
         import os
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -461,17 +568,26 @@ def main(argv=None):
         if a.format == "netlist":
             print("注意：netlist仅含元件段、无网络段（规划层无引脚连接数据），"
                   "导入嘉立创EDA专业版PCB后须补原理图连线，禁止直接打板。", file=sys.stderr)
-        for w in r["warnings"]:
-            print(f"警告：{w}（已内嵌导出文件）", file=sys.stderr)
+        if r["warnings"]:
+            print("警告已内嵌导出文件；写文件时另旁置 .SAFETY-WARNING.txt。", file=sys.stderr)
     else:
         out = {"md": to_markdown, "csv": to_csv}.get(a.format, lambda x: json.dumps(x, ensure_ascii=False, indent=2))(r)
     if a.output:
+        warn_path = a.output + ".SAFETY-WARNING.txt" if r["warnings"] else None
         try:
+            # 先写醒目警告文件再写导出，避免导出落盘而警告丢失
+            if warn_path:
+                with open(warn_path, "w", encoding="utf-8") as fh:
+                    fh.write(safety_warning_text(r))
             with open(a.output,"w",encoding="utf-8") as fh: fh.write(out)
         except OSError as e:
             print(f"写入失败：{e}", file=sys.stderr); return 2
         print(f"已写入 {a.output}")
+        if warn_path:
+            print(f"⚠️ 安全警告文件已旁置：{warn_path}（须与导出文件一同保存/传递）")
     else:
+        if r["warnings"]:
+            print(safety_warning_text(r), file=sys.stderr)
         sys.stdout.write(out)
     return 0
 

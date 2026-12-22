@@ -183,6 +183,11 @@
   ],
   "clarifying_questions": [],
   "warnings": [],
+  "safety_gate": {
+    "level": "none",
+    "critical_warnings": [],
+    "manufacturing_export": "允许导出（警告仍内嵌导出文件）"
+  },
   "limitations": [
     "不生成 .eprj3 工程文件；可导出 bom-csv/netlist(仅元件段)/schematic-json(nets为空) 交给嘉立创EDA CLI Skill 与桌面客户端落图连线",
     "价格为数量级估算区间，非实时报价",

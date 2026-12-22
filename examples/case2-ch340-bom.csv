@@ -1,8 +1,8 @@
-ref,name,spec,package,qty,price_low_cny,price_high_cny,subtotal_cny,alt,role,online_price_cny,online_lcsc_code,online_price_status,online_price_url,online_price_checked_at,warnings
-J1,USB Type-C 母座,16P 贴片,SMD,1,0.6,1.1,0.85,TYPE-C-31-M-12,供电/充电输入,,,,,,
-U1,CH340C,USB转TTL 内置时钟,SOP-16,1,1.4,2.2,1.8,CH340N(ESSOP-10)/CP2102,串口桥接,,,,,,
-R1-R8,电阻,0805 1%,0805,8,0.01,0.03,0.16,0603电阻,限流/分压/上拉,,,,,,
-C1-C8,电容,0805 X7R,0805,8,0.03,0.08,0.48,0603电容,去耦/滤波,,,,,,
-J2,排针,2.54mm,插件,1,0.15,0.3,0.22,XH2.54座,信号引出,,,,,,
-F1,自恢复保险丝,500mA,1206,1,0.2,0.4,0.3,贴片保险丝,过流保护,,,,,,
-D1,ESD/TVS二极管,USB口防护,SOD-323,1,0.15,0.3,0.22,USBLC6-2,静电防护,,,,,,
+ref,name,spec,package,qty,price_low_cny,price_high_cny,subtotal_cny,alt,role,online_price_cny,online_lcsc_code,online_price_status,online_price_url,online_price_checked_at,safety_level,warnings
+J1,USB Type-C 母座,16P 贴片,SMD,1,0.6,1.1,0.85,TYPE-C-31-M-12,供电/充电输入,,,,,,none,
+U1,CH340C,USB转TTL 内置时钟,SOP-16,1,1.4,2.2,1.8,CH340N(ESSOP-10)/CP2102,串口桥接,,,,,,none,
+R1-R8,电阻,0805 1%,0805,8,0.01,0.03,0.16,0603电阻,限流/分压/上拉,,,,,,none,
+C1-C8,电容,0805 X7R,0805,8,0.03,0.08,0.48,0603电容,去耦/滤波,,,,,,none,
+J2,排针,2.54mm,插件,1,0.15,0.3,0.22,XH2.54座,信号引出,,,,,,none,
+F1,自恢复保险丝,500mA,1206,1,0.2,0.4,0.3,贴片保险丝,过流保护,,,,,,none,
+D1,ESD/TVS二极管,USB口防护,SOD-323,1,0.15,0.3,0.22,USBLC6-2,静电防护,,,,,,none,
