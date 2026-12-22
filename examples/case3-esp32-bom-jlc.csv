@@ -1,0 +1,10 @@
+Comment,Description,Designator,Footprint,LibRef,Pins,Quantity,编号
+USB Type-C 母座 16P 贴片,供电/充电输入,J1,SMD,USB Type-C 母座,,1,
+"ESP32-WROOM-32 Wi-Fi/BT模组 4MB Flash(NRND,新设计优先32E)",主控与无线,U1,SMD模组,ESP32-WROOM-32,,1,C82899
+AMS1117-3.3 LDO 3.3V/1A 压差1.1V典型/1.3V最大@0.8A,3.3V稳压,U2,SOT-223,AMS1117-3.3,,1,
+SHT30 温湿度 I2C ±0.2℃典型(0-65℃)/±2%RH典型,环境感知,U3,DFN-8(2.5x2.5mm),SHT30,8,1,
+电阻 0805 1%,限流/分压/上拉,"R1,R2,R3,R4,R5,R6,R7,R8",0805,电阻,,8,
+电容 0805 X7R,去耦/滤波,"C1,C2,C3,C4,C5,C6,C7,C8",0805,电容,,8,
+轻触开关 6x6mm,复位/BOOT,"SW1,SW2",SMD,轻触开关,,2,
+排针 2.54mm,信号引出,J2,插件,排针,,1,
+电解电容 470uF/16V,电源滤波储能,"C9,C10",SMD/插件,电解电容,,2,

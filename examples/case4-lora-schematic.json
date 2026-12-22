@@ -1,0 +1,336 @@
+{
+  "schema": "hw-wish-planner/schematic-json",
+  "schema_version": 1,
+  "title": "LoRa远距离传感节点",
+  "requirement": "做一个LoRa远距离温湿度传感节点，433MHz",
+  "components": [
+    {
+      "designator": "J1",
+      "name": "USB Type-C 母座",
+      "spec": "16P 贴片",
+      "footprint": "SMD",
+      "role": "供电/充电输入",
+      "supply_v": "5V",
+      "alt": "TYPE-C-31-M-12",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "U1",
+      "name": "STM32F103C8T6",
+      "spec": "ARM Cortex-M3 72MHz",
+      "footprint": "LQFP-48",
+      "role": "主控",
+      "supply_v": "3.3V",
+      "alt": "GD32F103C8T6/APM32F103",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "U2",
+      "name": "Ra-02 (SX1278)",
+      "spec": "LoRa 410-525MHz模组 SPI 发射最高+18dBm IPEX天线座",
+      "footprint": "SMD-16模组",
+      "role": "远距离无线通信",
+      "supply_v": "2.7-3.6V,峰值供电>200mA",
+      "alt": "E32-433T20D(串口LoRa)",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "ANT1",
+      "name": "433MHz天线",
+      "spec": "IPEX转接线+SMA/胶棒天线(Ra-02为IPEX座)",
+      "footprint": "外置",
+      "role": "LoRa天线",
+      "supply_v": "",
+      "alt": "IPEX转弹簧天线",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "U3",
+      "name": "AMS1117-3.3",
+      "spec": "LDO 3.3V/1A 压差1.1V典型/1.3V最大@0.8A",
+      "footprint": "SOT-223",
+      "role": "3.3V稳压",
+      "supply_v": "输入≥4.6V(建议≤12V,极限15V)→3.3V",
+      "alt": "ME6211C33(低压差,电流较小)",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "Y1",
+      "name": "晶振",
+      "spec": "8MHz ±20ppm",
+      "footprint": "SMD 3225",
+      "role": "主控时钟",
+      "supply_v": "",
+      "alt": "有源晶振",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "R1",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "footprint": "0805",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "alt": "0603电阻",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "R2",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "footprint": "0805",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "alt": "0603电阻",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "R3",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "footprint": "0805",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "alt": "0603电阻",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "R4",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "footprint": "0805",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "alt": "0603电阻",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "R5",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "footprint": "0805",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "alt": "0603电阻",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "R6",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "footprint": "0805",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "alt": "0603电阻",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "R7",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "footprint": "0805",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "alt": "0603电阻",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "R8",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "footprint": "0805",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "alt": "0603电阻",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "C1",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "footprint": "0805",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "alt": "0603电容",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "C2",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "footprint": "0805",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "alt": "0603电容",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "C3",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "footprint": "0805",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "alt": "0603电容",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "C4",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "footprint": "0805",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "alt": "0603电容",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "C5",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "footprint": "0805",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "alt": "0603电容",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "C6",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "footprint": "0805",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "alt": "0603电容",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "C7",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "footprint": "0805",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "alt": "0603电容",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "C8",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "footprint": "0805",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "alt": "0603电容",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "SW1",
+      "name": "轻触开关",
+      "spec": "6x6mm",
+      "footprint": "SMD",
+      "role": "复位/BOOT",
+      "supply_v": "",
+      "alt": "3x6mm侧按",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "SW2",
+      "name": "轻触开关",
+      "spec": "6x6mm",
+      "footprint": "SMD",
+      "role": "复位/BOOT",
+      "supply_v": "",
+      "alt": "3x6mm侧按",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "J2",
+      "name": "排针",
+      "spec": "2.54mm",
+      "footprint": "插件",
+      "role": "信号引出",
+      "supply_v": "",
+      "alt": "XH2.54座",
+      "lcsc_code": "",
+      "pins": []
+    },
+    {
+      "designator": "U4",
+      "name": "SHT30",
+      "spec": "温湿度 I2C ±0.2℃典型(0-65℃)/±2%RH典型",
+      "footprint": "DFN-8(2.5x2.5mm)",
+      "role": "环境感知",
+      "supply_v": "2.15-5.5V",
+      "alt": "SHT40/AHT20(低成本)",
+      "lcsc_code": "",
+      "pins": []
+    }
+  ],
+  "nets": [],
+  "net_status": "未生成：规划层无引脚级连接数据。须在嘉立创EDA专业版桌面客户端（或经嘉立创EDA CLI Skill）按 schematic_notes 连线后跑 ERC，禁止据本文件直接打板。",
+  "power_tree": [
+    "Type-C 5V（CC1/CC2各经5.1kΩ下拉到GND）→ AMS1117-3.3 → STM32 + Ra-02（供电2.7-3.6V）+ SHT30",
+    "Ra-02发射电流约93mA@433MHz（接收12.15mA），模组规格要求电源峰值供电>200mA，3.3V轨在模组旁放10uF以上储能电容"
+  ],
+  "schematic_notes": [
+    "Ra-02走SPI接STM32，DIO0中断脚接主控EXTI，RESET接GPIO或按手册处理",
+    "Ra-02天线为IPEX座（弹簧天线是Ra-01），经IPEX转接线接433MHz天线，禁止无天线发射",
+    "SHT30走I2C（上拉4.7kΩ，ADDR接地=0x44不可悬空）接STM32，采集温湿度后经LoRa上报"
+  ],
+  "key_calculations": [
+    "链路预算按模组规格（非SX1278芯片指标）：发射最高+18dBm，接收灵敏度约-141dBm(SF12/BW125kHz)，理论链路裕量约159dB，空旷地数公里级（实际受天线与环境影响）",
+    "占空比限制：433MHz频段注意当地法规与占空比要求，传感数据低频上报（如1次/分钟）",
+    "天线阻抗50Ω，IPEX转接线与天线按433MHz选型并远离金属件"
+  ],
+  "pcb_layout_notes": [
+    "天线远离电池与金属外壳，净空区不铺铜",
+    "射频走线短直，模组地焊盘多过孔",
+    "传感器远离稳压器热源"
+  ],
+  "manufacturing_checklist": [
+    "原理图 ERC 无报错，网络命名一致（GND/电源网络完整）",
+    "PCB DRC 通过：线宽/间距满足嘉立创工艺能力，板边距≥0.3mm",
+    "丝印不压焊盘，极性器件（LED/电解/二极管）方向标注清晰",
+    "导出 Gerber + 钻孔文件，BOM 与坐标文件（SMT 时）齐全",
+    "下单前在立创商城核对器件库存与实时价格（本估算非报价）",
+    "首版建议打样 5 片验证，再决定批量"
+  ],
+  "warnings": [],
+  "import_steps": [
+    "安装嘉立创EDA专业版桌面客户端 v4.1.70+（推荐 v4.1.118+；Linux x64/arm64、Windows、macOS 均有官方包，浏览器版不支持 CLI）",
+    "新建工程后按 components 在库中选型放置器件（lcsc_code 非空者可按编号定位，为空者须人工核对型号/封装/编号）",
+    "按 power_tree 与 schematic_notes 连线，跑 ERC；或把本文件交给嘉立创EDA CLI Skill 在 .eprj3 工程中落图",
+    "PCB 中「设计-从原理图导入变更」同步元件与网络，布局布线后跑 DRC",
+    "导出 Gerber/钻孔/BOM/坐标，对照 manufacturing_checklist 核对后打样"
+  ],
+  "limitations": [
+    "不生成 .eprj3 工程文件；可导出 bom-csv/netlist(仅元件段)/schematic-json(nets为空) 交给嘉立创EDA CLI Skill 与桌面客户端落图连线",
+    "价格为数量级估算区间，非实时报价",
+    "关键器件参数已按公开datasheet核对（见docs/器件参数核对表.md），但克隆料/分档料参数有差异，下单前核对具体料号手册；量产前须实测温升、纹波与EMC"
+  ]
+}

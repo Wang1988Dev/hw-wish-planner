@@ -1,0 +1,191 @@
+{
+  "requirement": "做一个ESP32温湿度传感器联网节点，Type-C供电",
+  "title": "ESP32温湿度联网节点",
+  "parts": [
+    {
+      "ref": "J1",
+      "name": "USB Type-C 母座",
+      "spec": "16P 贴片",
+      "package": "SMD",
+      "qty": 1,
+      "price_low": 0.6,
+      "price_high": 1.1,
+      "alt": "TYPE-C-31-M-12",
+      "role": "供电/充电输入",
+      "supply_v": "5V",
+      "current_ma": 0.0,
+      "unit_price_cny": 0.85,
+      "subtotal_cny": 0.85
+    },
+    {
+      "ref": "U1",
+      "name": "ESP32-WROOM-32",
+      "spec": "Wi-Fi/BT模组 4MB Flash(NRND,新设计优先32E)",
+      "package": "SMD模组",
+      "qty": 1,
+      "price_low": 10.0,
+      "price_high": 15.0,
+      "alt": "ESP32-WROOM-32E(同封装)/ESP32-C3模组",
+      "role": "主控与无线",
+      "supply_v": "3.0-3.6V,电源须≥500mA",
+      "current_ma": 160,
+      "unit_price_cny": 12.5,
+      "subtotal_cny": 12.5
+    },
+    {
+      "ref": "U2",
+      "name": "AMS1117-3.3",
+      "spec": "LDO 3.3V/1A 压差1.1V典型/1.3V最大@0.8A",
+      "package": "SOT-223",
+      "qty": 1,
+      "price_low": 0.25,
+      "price_high": 0.45,
+      "alt": "ME6211C33(低压差,电流较小)",
+      "role": "3.3V稳压",
+      "supply_v": "输入≥4.6V(建议≤12V,极限15V)→3.3V",
+      "current_ma": 5,
+      "unit_price_cny": 0.35,
+      "subtotal_cny": 0.35
+    },
+    {
+      "ref": "U3",
+      "name": "SHT30",
+      "spec": "温湿度 I2C ±0.2℃典型(0-65℃)/±2%RH典型",
+      "package": "DFN-8(2.5x2.5mm)",
+      "qty": 1,
+      "price_low": 5.0,
+      "price_high": 8.0,
+      "alt": "SHT40/AHT20(低成本)",
+      "role": "环境感知",
+      "supply_v": "2.15-5.5V",
+      "current_ma": 0.6,
+      "unit_price_cny": 6.5,
+      "subtotal_cny": 6.5
+    },
+    {
+      "ref": "R1-R8",
+      "name": "电阻",
+      "spec": "0805 1%",
+      "package": "0805",
+      "qty": 8,
+      "price_low": 0.01,
+      "price_high": 0.03,
+      "alt": "0603电阻",
+      "role": "限流/分压/上拉",
+      "supply_v": "",
+      "current_ma": 0,
+      "unit_price_cny": 0.02,
+      "subtotal_cny": 0.16
+    },
+    {
+      "ref": "C1-C8",
+      "name": "电容",
+      "spec": "0805 X7R",
+      "package": "0805",
+      "qty": 8,
+      "price_low": 0.03,
+      "price_high": 0.08,
+      "alt": "0603电容",
+      "role": "去耦/滤波",
+      "supply_v": "",
+      "current_ma": 0,
+      "unit_price_cny": 0.06,
+      "subtotal_cny": 0.48
+    },
+    {
+      "ref": "SW1-SW2",
+      "name": "轻触开关",
+      "spec": "6x6mm",
+      "package": "SMD",
+      "qty": 2,
+      "price_low": 0.1,
+      "price_high": 0.2,
+      "alt": "3x6mm侧按",
+      "role": "复位/BOOT",
+      "supply_v": "",
+      "current_ma": 0,
+      "unit_price_cny": 0.15,
+      "subtotal_cny": 0.3
+    },
+    {
+      "ref": "J2",
+      "name": "排针",
+      "spec": "2.54mm",
+      "package": "插件",
+      "qty": 1,
+      "price_low": 0.15,
+      "price_high": 0.3,
+      "alt": "XH2.54座",
+      "role": "信号引出",
+      "supply_v": "",
+      "current_ma": 0,
+      "unit_price_cny": 0.22,
+      "subtotal_cny": 0.22
+    },
+    {
+      "ref": "C9-C10",
+      "name": "电解电容",
+      "spec": "470uF/16V",
+      "package": "SMD/插件",
+      "qty": 2,
+      "price_low": 0.25,
+      "price_high": 0.45,
+      "alt": "固态电容",
+      "role": "电源滤波储能",
+      "supply_v": "",
+      "current_ma": 0,
+      "unit_price_cny": 0.35,
+      "subtotal_cny": 0.7
+    }
+  ],
+  "online_price": {
+    "attempted": false,
+    "checked_at": null,
+    "source": "立创商城公开商品页 JSON-LD（item.szlcsc.com，无需登录）",
+    "ok_count": 0,
+    "fallback_count": 0,
+    "bom_total_mixed_cny": null,
+    "note": "未启用在线核价：价格为估算区间（--online-price 可选核价）"
+  },
+  "bom_total_cny_estimate": 22.06,
+  "bom_total_range_cny": [
+    17.02,
+    27.03
+  ],
+  "estimated_current_ma": 165.6,
+  "power_tree": [
+    "Type-C 5V（CC1/CC2各经5.1kΩ下拉到GND）→ AMS1117-3.3 → ESP32（供电3.0-3.6V，电源供电能力须≥500mA）+ SHT30（2.15-5.5V，本板接3.3V）",
+    "EN上拉+RC延时与BOOT(GPIO0)按键：复位与下载模式；GPIO2/MTDI等strapping脚上电电平须按模组手册"
+  ],
+  "schematic_notes": [
+    "SHT30走I2C（SCL/SDA上拉4.7kΩ到3.3V）接ESP32 GPIO22/21，ADDR接地=地址0x44（不可悬空），ALERT不用悬空，R脚接VSS，nRESET不用悬空",
+    "ESP32模组天线区域PCB禁止铺铜与走线；GPIO34-39仅输入且无内部上拉",
+    "AMS1117输出端按手册放22uF电容保稳定（低ESR纯陶瓷可能振荡，克隆料差异大须实测），输入端10uF"
+  ],
+  "key_calculations": [
+    "ESP32平均电流约80mA，Wi-Fi发射平均约240mA、峰值约380mA（802.11b满功率），手册要求电源能供≥500mA是供电能力而非持续电流；AMS1117压差1.7V，发射期功耗≈1.7×0.24≈0.41W，SOT-223须大面积铺铜，持续大电流改DC-DC降压",
+    "AMS1117压差典型1.1V/最大1.3V@0.8A：3.3V输出要求输入≥4.6V（最坏），USB 5V下限4.75V余量小，长线压降大时先查输入电压",
+    "3.3V轨在模组旁放470uF电解+100nF陶瓷并联，扛Wi-Fi发射瞬时电流跌落防掉电复位",
+    "I2C上拉4.7kΩ：3.3V下灌电流约0.7mA，在开漏输出能力内"
+  ],
+  "pcb_layout_notes": [
+    "天线伸出板边或净空区≥15mm，周围无金属件",
+    "SHT30远离AMS1117等热源并开通风槽，减小测温偏差",
+    "模组地焊盘多打过孔，保证射频地完整"
+  ],
+  "manufacturing_checklist": [
+    "原理图 ERC 无报错，网络命名一致（GND/电源网络完整）",
+    "PCB DRC 通过：线宽/间距满足嘉立创工艺能力，板边距≥0.3mm",
+    "丝印不压焊盘，极性器件（LED/电解/二极管）方向标注清晰",
+    "导出 Gerber + 钻孔文件，BOM 与坐标文件（SMT 时）齐全",
+    "下单前在立创商城核对器件库存与实时价格（本估算非报价）",
+    "首版建议打样 5 片验证，再决定批量"
+  ],
+  "clarifying_questions": [],
+  "warnings": [],
+  "limitations": [
+    "不生成 .eprj3 工程文件；可导出 bom-csv/netlist(仅元件段)/schematic-json(nets为空) 交给嘉立创EDA CLI Skill 与桌面客户端落图连线",
+    "价格为数量级估算区间，非实时报价",
+    "关键器件参数已按公开datasheet核对（见docs/器件参数核对表.md），但克隆料/分档料参数有差异，下单前核对具体料号手册；量产前须实测温升、纹波与EMC"
+  ]
+}
