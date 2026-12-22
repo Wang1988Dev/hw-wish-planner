@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""许愿式硬件开发助手 v2：需求文本 -> 选型/BOM/电源树/关键计算/布局要点/制造清单。
+纯标准库，默认离线运行，价格为数量级估算区间（非实时报价）。
+可选 --online-price：低频单次读取立创商城公开商品页的 JSON-LD 价格（无需登录，
+不绕验证；遇验证码/登录墙/解析失败自动回退估算区间），下单前仍须人工核价核库存。
+不生成 .eprj3 工程；输出可交给嘉立创EDA CLI Skill 继续落图的设计说明。
+"""
+import argparse, csv, io, json, re, sys, urllib.error, urllib.request
+from dataclasses import dataclass, asdict, replace as dc_replace
+from datetime import datetime, timedelta, timezone
+
+@dataclass
+class Part:
+    ref: str; name: str; spec: str; package: str; qty: int
+    price_low: float; price_high: float; alt: str; role: str
+    supply_v: str = ""; current_ma: float = 0.0
+    @property
+    def unit_price_cny(self): return round((self.price_low + self.price_high) / 2, 2)
+    @property
+    def subtotal(self): return round(self.qty * self.unit_price_cny, 2)
+
+def P(ref,name,spec,pkg,qty,lo,hi,alt,role,supply="",ma=0.0):
+    return Part(ref,name,spec,pkg,qty,lo,hi,alt,role,supply,ma)
+
+CATALOG = {
+ "typec": P("J1","USB Type-C 母座","16P 贴片","SMD",1,0.60,1.10,"TYPE-C-31-M-12","供电/充电输入","5V"),
+ "tp4056": P("U1","TP4056","单节锂电线性充电 最高1A 浮充4.2V","ESOP-8(底部散热焊盘)",1,0.40,0.80,"MCP73831(500mA)","单节锂电充电(无过放保护)","输入4.0-8.0V→4.2V",0),
+ "protect": P("U3","DW01+8205A","单节锂电保护 过充4.30V/过放2.50V","SOT-23-6+TSSOP-8",1,0.30,0.60,"带保护板电芯(免此件)","过充/过放/过流保护","3.7V",0),
+ "battery": P("BT1","锂电池座/焊盘","3.7V 单节","SMD/插件",1,0.30,0.70,"18650电池盒","电池接入","3.7V"),
+ "ne555": P("U2","ICM7555","CMOS定时器 供电2-18V","SOP-8",1,0.60,1.20,"TLC555/NE555(仅≥4.5V供电)","呼吸灯振荡","锂电3.0-4.2V",0.1),
+ "led": P("D1","LED","0805 任意色 Vf≈2.0V","0805",1,0.05,0.12,"0603 LED","发光指示","",10),
+ "mosfet": P("Q1","AO3400","N沟道MOSFET 30V/5.8A@25℃ RDS(on)≤33mΩ@VGS4.5V","SOT-23",1,0.15,0.35,"SI2302","LED/负载驱动开关","VGS≤±12V",0),
+ "ch340c": P("U1","CH340C","USB转TTL 内置时钟","SOP-16",1,1.40,2.20,"CH340N(ESSOP-10)/CP2102","串口桥接","4.0-5.3V或3.1-3.6V",7),
+ "esp32": P("U1","ESP32-WROOM-32","Wi-Fi/BT模组 4MB Flash(NRND,新设计优先32E)","SMD模组",1,10.0,15.0,"ESP32-WROOM-32E(同封装)/ESP32-C3模组","主控与无线","3.0-3.6V,电源须≥500mA",160),
+ "ams1117": P("U2","AMS1117-3.3","LDO 3.3V/1A 压差1.1V典型/1.3V最大@0.8A","SOT-223",1,0.25,0.45,"ME6211C33(低压差,电流较小)","3.3V稳压","输入≥4.6V(建议≤12V,极限15V)→3.3V",5),
+ "sht30": P("U3","SHT30","温湿度 I2C ±0.2℃典型(0-65℃)/±2%RH典型","DFN-8(2.5x2.5mm)",1,5.0,8.0,"SHT40/AHT20(低成本)","环境感知","2.15-5.5V",0.6),
+ "drv8833": P("U1","DRV8833","双路H桥 1.5A RMS/2A峰值每路(VM5V,25℃,散热封装)","HTSSOP-16(PWP,带散热焊盘)",1,2.5,4.0,"TB6612FNG(1.2A/路)","直流电机驱动","VM 2.7-10.8V(极限11.8V)",2),
+ "motor": P("M1","直流减速电机接口","XH2.54-2P 引出","插件",2,0.20,0.40,"焊盘直出","电机接入","VM",500),
+ "relay": P("K1","继电器 SRD-05VDC","5V线圈 10A/250VAC触点","插件",1,1.8,2.8,"HK4100F-DC5V(小型)","强电负载通断","5V",70),
+ "opto": P("U1","EL817","光耦 CTR50-600%@IF5mA Viso5000Vrms(1分钟测试)","DIP-4(贴片版EL817S)",1,0.25,0.45,"PC817","控制端与负载隔离","IF≤60mA,IC≤50mA",5),
+ "diode": P("D1","SS14","肖特基二极管 1A/40V","SMA",1,0.08,0.15,"1N4007(慢速)","继电器线圈续流","",0),
+ "sp3485": P("U1","SP3485","RS485收发器 半双工 最高10Mbps","SOP-8",1,0.90,1.60,"MAX3485/SN65HVD75","RS485差分通信","3.3V±5%",1),
+ "tvs485": P("D1","SMBJ6.5CA","双向TVS 截止6.5V(仅同地短总线,见说明)","SMB",1,0.30,0.55,"SM712(RS485专用非对称TVS)","RS485总线浪涌防护","",0),
+ "terminal": P("J2","接线端子","KF301-3P 5.08mm","插件",1,0.35,0.60,"XH2.54-3P","A/B/GND引出","",0),
+ "ra02": P("U2","Ra-02 (SX1278)","LoRa 410-525MHz模组 SPI 发射最高+18dBm IPEX天线座","SMD-16模组",1,18.0,26.0,"E32-433T20D(串口LoRa)","远距离无线通信","2.7-3.6V,峰值供电>200mA",93),
+ "stm32": P("U1","STM32F103C8T6","ARM Cortex-M3 72MHz","LQFP-48",1,6.0,9.0,"GD32F103C8T6/APM32F103","主控","3.3V",40),
+ "mp1584": P("U1","MP1584EN","非同步降压 3A 输入4.5-28V(NRND,新设计见替代料)","SOIC-8E(散热焊盘)",1,1.2,2.0,"MP2338(MPS推荐,非引脚兼容)/TPS54331","DC-DC降压","4.5-28V→0.8-25V可调",0.1),
+ "inductor": P("L1","功率电感","15uH 饱和电流≥4A 屏蔽","SMD",1,0.40,0.70,"CDRH74系列(核对Isat)","降压储能","",0),
+ "schottky": P("D1","SS34","肖特基 3A/40V","SMA",1,0.15,0.30,"SS54(5A)","续流二极管","",0),
+ "resistor": P("R","电阻","0805 1%","0805",8,0.01,0.03,"0603电阻","限流/分压/上拉","",0),
+ "capacitor": P("C","电容","0805 X7R","0805",8,0.03,0.08,"0603电容","去耦/滤波","",0),
+ "ecap": P("C10","电解电容","470uF/16V","SMD/插件",2,0.25,0.45,"固态电容","电源滤波储能","",0),
+ "button": P("SW1","轻触开关","6x6mm","SMD",2,0.10,0.20,"3x6mm侧按","复位/BOOT","",0),
+ "header": P("J2","排针","2.54mm","插件",1,0.15,0.30,"XH2.54座","信号引出","",0),
+ "fuse": P("F1","自恢复保险丝","500mA","1206",1,0.20,0.40,"贴片保险丝","过流保护","",0),
+ "tvs": P("D2","ESD/TVS二极管","USB口防护","SOD-323",1,0.15,0.30,"USBLC6-2","静电防护","",0),
+ "crystal": P("Y1","晶振","8MHz ±20ppm","SMD 3225",1,0.30,0.55,"有源晶振","主控时钟","",0),
+ "antenna": P("ANT1","433MHz天线","IPEX转接线+SMA/胶棒天线(Ra-02为IPEX座)","外置",1,1.00,2.00,"IPEX转弹簧天线","LoRa天线","",0),
+}
+
+# 在线核价映射（人工核对过的立创商城公开商品页，2026-12-22）。
+# 只映射型号/封装与模板器件明确对应的关键器件；通用件（电阻电容等）规格不唯一，不核价。
+# 官方开放平台（open.jlc.com）元器件 API 需企业审核与 appid/accesskey，不在本工具范围内。
+ONLINE_SOURCES = {
+ "TP4056": dict(model="TP4056", lcsc_code="C382139",
+                url="https://item.szlcsc.com/354934.html"),
+ "CH340C": dict(model="CH340C", lcsc_code="C84681",
+                url="https://item.szlcsc.com/85852.html"),
+ # 模板规格为 4MB Flash，对应立创型号 ESP32-WROOM-32-N4（N4=4MB）
+ "ESP32-WROOM-32": dict(model="ESP32-WROOM-32-N4", lcsc_code="C82899",
+                        url="https://item.szlcsc.com/84060.html"),
+}
+_BLOCK_MARKERS = ("acw_sc__v2", "人机验证", "滑动验证", "请输入验证码", "请完成验证")
+
+def parse_online_price(html: str, source: dict) -> dict:
+    """从公开商品页 HTML 的 JSON-LD 解析价格；任何不一致都抛 ValueError 触发回退。"""
+    if any(m in html for m in _BLOCK_MARKERS):
+        raise ValueError("页面要求人机验证，已停止（不绕验证）")
+    for block in re.findall(r'<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>',
+                            html, re.S | re.I):
+        try:
+            data = json.loads(block.strip())
+        except (ValueError, TypeError):
+            continue
+        nodes = data if isinstance(data, list) else data.get("@graph", [data])
+        for node in nodes:
+            if not isinstance(node, dict) or node.get("@type") != "Product":
+                continue
+            offers = node.get("offers") or {}
+            if isinstance(offers, list):
+                offers = offers[0] if offers else {}
+            price, currency = offers.get("price"), offers.get("priceCurrency")
+            name = str(node.get("name", ""))
+            if currency != "CNY" or price is None:
+                continue
+            price = float(price)
+            if price <= 0:
+                continue
+            # 防串货：页面须同时出现预期型号与立创编号
+            if source["model"] not in html or source["lcsc_code"] not in html:
+                raise ValueError(f"页面型号/编号与映射不一致（期望 {source['model']}/{source['lcsc_code']}）")
+            return {"price_cny": price, "product_name": name,
+                    "availability": str(offers.get("availability", "")).rsplit("/", 1)[-1]}
+    raise ValueError("公开页未找到 JSON-LD 价格（页面结构可能已变更）")
+
+def fetch_online_price(source: dict, timeout: float = 8.0) -> dict:
+    """单次 GET 公开商品页（诚实 UA、无登录、无重试）；失败抛异常由调用方回退估算。"""
+    req = urllib.request.Request(source["url"], headers={
+        "User-Agent": "hw-wish-planner/1.0 (contest skill; low-frequency public price check)",
+        "Accept": "text/html"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        html = resp.read(2_000_000).decode("utf-8", "replace")
+    return parse_online_price(html, source)
+
+def calc_555():
+    R1,R2,C = 10_000, 47_000, 10e-6
+    f = 1.44/((R1+2*R2)*C); duty = (R1+R2)/(R1+2*R2)*100
+    r_led = (3.7-2.0)/0.010
+    return [f"555无稳态频率 f=1.44/((R1+2R2)·C)，取R1=10kΩ、R2=47kΩ、C=10uF → f≈{f:.2f}Hz（周期≈{1/f:.1f}s），占空比≈{duty:.0f}%",
+            f"LED限流电阻 R=(Vbat-Vf)/I=(3.7-2.0)/10mA≈{r_led:.0f}Ω，取标称180Ω；电池满电4.2V时电流≈{(4.2-2.0)/180*1000:.0f}mA在LED额定内",
+            "TP4056充电电流 Ibat≈1100/Rprog(kΩ) mA（手册公式Rprog=1100/Ibat），Rprog=1.2kΩ→约900mA（手册对照表值），须≤电芯允许充电电流（常按≤1C）且线性充电发热=(5-3.7)×0.9≈1.2W，靠ESOP散热焊盘+铺铜并触发热反馈降流",
+            "ICM7555供电2-18V可由锂电3.0-4.2V直供；双极型NE555/LM555推荐供电4.5-16V，锂电直供低于规格下限，不可直接替代"]
+
+TEMPLATES = [
+ dict(pattern=r"555|呼吸灯|breathing", title="555呼吸灯板", supply_v=5.0, max_input_v=6.0, priority=80,
+  keys=["typec","tp4056","protect","battery","ne555","led","mosfet","resistor","capacitor"],
+  power_tree=["Type-C 5V（CC1/CC2各经5.1kΩ下拉到GND，否则Type-C电源不输出5V）→ TP4056（输入4.0-8.0V）→ 单节锂电池（浮充4.2V）","锂电池经DW01+8205A保护（TP4056只有充电管理、无过放保护）→ ICM7555 + AO3400 + LED（无稳态振荡驱动）"],
+  notes=["ICM7555接成无稳态振荡（2/6脚接定时电容、7脚接R1/R2节点、5脚经10nF接地、4脚RESET接VDD），输出经AO3400驱动LED；AO3400栅极串100Ω并下拉10kΩ防悬空误导通","TP4056：PROG电阻设定充电电流，TEMP不用温度检测时接地，CE接高使能，CHRG/STDBY为开漏输出接LED须串限流电阻，BAT/VCC各就近放10uF电容","调节定时电阻/电容改变呼吸周期"],
+  calcs=calc_555,
+  layout=["TP4056散热焊盘铺铜并打散热过孔，充电时芯片温升明显","定时电容靠近555的2/6脚，走线短以免周期漂移","电池焊盘远离发热器件，丝印标清正负极"]),
+ dict(pattern=r"ttl|ch340|usb\s*转|串口(小板|模块|转换|调试|下载|转)|serial", title="USB转TTL串口小板", supply_v=5.0, max_input_v=5.5, priority=70,
+  keys=["typec","ch340c","resistor","capacitor","header","fuse","tvs"],
+  power_tree=["USB 5V（CC1/CC2各经5.1kΩ下拉到GND）→ 自恢复保险丝 → CH340C VCC（5V模式供电范围4.0-5.3V，TXD为5V电平，接3.3V单片机RX前须确认其耐5V或改3.3V模式）","CH340C的V3脚：5V供电时经0.1uF电容接地；3.3V供电（范围3.1-3.6V）时V3与VCC相连并接3.3V，此时串口为3.3V电平；两种模式之间3.6-4.0V无规格保证"],
+  notes=["Type-C D+/D-直连CH340C UD+/UD-（芯片内置USB上拉，无需串联电阻），TXD/RXD交叉引出到排针","CH340C的NC空脚必须悬空，VCC就近0.1uF去耦","USB口加ESD防护；DTR#/RTS#可引出做单片机自动下载控制"],
+  calcs=lambda:["USB 2.0差分线D+/D-目标阻抗90Ω，板内走线等长、少过孔，长度差控制在5mm内",
+                "CH340C工作电流典型7mA@5V（最大20mA）；自恢复保险丝500mA为目标板供电限流，USB 2.0单口枚举电流预算500mA，目标板大电流负载须另行供电"],
+  layout=["去耦电容紧贴CH340C电源脚","D+/D-包地处理，远离晶振与开关电源区域","排针丝印标清TX/RX/GND/3V3/5V，防接反"]),
+ dict(pattern=r"esp32|温湿度|物联网|iot|humidity", title="ESP32温湿度联网节点", supply_v=5.0, max_input_v=6.0, priority=60,
+  keys=["typec","esp32","ams1117","sht30","resistor","capacitor","button","header","ecap"],
+  power_tree=["Type-C 5V（CC1/CC2各经5.1kΩ下拉到GND）→ AMS1117-3.3 → ESP32（供电3.0-3.6V，电源供电能力须≥500mA）+ SHT30（2.15-5.5V，本板接3.3V）","EN上拉+RC延时与BOOT(GPIO0)按键：复位与下载模式；GPIO2/MTDI等strapping脚上电电平须按模组手册"],
+  notes=["SHT30走I2C（SCL/SDA上拉4.7kΩ到3.3V）接ESP32 GPIO22/21，ADDR接地=地址0x44（不可悬空），ALERT不用悬空，R脚接VSS，nRESET不用悬空","ESP32模组天线区域PCB禁止铺铜与走线；GPIO34-39仅输入且无内部上拉","AMS1117输出端按手册放22uF电容保稳定（低ESR纯陶瓷可能振荡，克隆料差异大须实测），输入端10uF"],
+  calcs=lambda:["ESP32平均电流约80mA，Wi-Fi发射平均约240mA、峰值约380mA（802.11b满功率），手册要求电源能供≥500mA是供电能力而非持续电流；AMS1117压差1.7V，发射期功耗≈1.7×0.24≈0.41W，SOT-223须大面积铺铜，持续大电流改DC-DC降压",
+                "AMS1117压差典型1.1V/最大1.3V@0.8A：3.3V输出要求输入≥4.6V（最坏），USB 5V下限4.75V余量小，长线压降大时先查输入电压",
+                "3.3V轨在模组旁放470uF电解+100nF陶瓷并联，扛Wi-Fi发射瞬时电流跌落防掉电复位",
+                "I2C上拉4.7kΩ：3.3V下灌电流约0.7mA，在开漏输出能力内"],
+  layout=["天线伸出板边或净空区≥15mm，周围无金属件","SHT30远离AMS1117等热源并开通风槽，减小测温偏差","模组地焊盘多打过孔，保证射频地完整"]),
+ dict(pattern=r"电机|马达|小车|驱动.*轮|motor", title="直流电机驱动板", supply_v=7.4, max_input_v=10.8, priority=50,
+  keys=["drv8833","motor","stm32","ams1117","crystal","resistor","capacitor","ecap","button","header","terminal"],
+  power_tree=["电池/适配器 VM(2.7-10.8V，极限11.8V，不可接12V系统) → DRV8833电机电源","VM → AMS1117-3.3 → STM32主控（7.4V输入、主控约40mA时LDO功耗≈0.16W；VM接近10.8V时≈0.30W须铺铜，AMS1117输入建议≤12V、极限15V）"],
+  notes=["DRV8833双路H桥可驱动2个直流电机，xIN1/xIN2定方向（00滑行/11刹车），一路PWM调速","必备外围：VM就近≥10uF陶瓷、VCP经10nF/16V电容接VM（不是接地）、VINT经2.2uF电容接地且不外接负载","nSLEEP接GPIO或经电阻拉高使能，nFAULT为开漏输出须上拉后接GPIO做故障检测"],
+  calcs=lambda:["DRV8833单路1.5A RMS/2A峰值仅限带散热焊盘的HTSSOP(PWP)/WQFN封装且VM=5V、25℃条件（普通TSSOP PW封装仅0.5A RMS）；双路并联3A RMS只驱动1个电机；电机堵转电流须用ISEN限流压到额定内",
+                "限流斩波 Ichop=0.2V/RISEN（AISEN/BISEN各一颗，如0.2Ω→1.0A，Vtrip容差160-240mV即±20%），不用限流时AISEN/BISEN直接接地；检测电阻功耗I²R须留余量（如1A/0.2Ω=0.2W选≥0.5W）",
+                "导通损耗：RDS(on)高低边合计约360mΩ@VM5V，每路1A时芯片发热≈0.36W，双路满载须散热焊盘铺铜+过孔",
+                "VM端470uF电解+10uF陶瓷吸收刹车/换向回灌能量，防VM冲过11.8V极限；外部PWM取20kHz左右避开可听噪声（芯片内部斩波固定约50kHz）"],
+  layout=["电机大电流走线≥1mm宽（1oz铜厚约1A/mm），与信号线分开走","驱动芯片散热焊盘铺铜+过孔阵列","电机接口加TVS/电容抑制电刷火花干扰"]),
+ dict(pattern=r"继电器|开关.*灯|控制.*电器|隔离控制|relay", title="继电器隔离控制板", supply_v=5.0, max_input_v=5.5, priority=40,
+  keys=["opto","relay","diode","mosfet","resistor","capacitor","terminal","header","led"],
+  power_tree=["控制端3.3V/5V → EL817光耦（隔离）","负载端5V → 继电器线圈（AO3400驱动，SS14续流）","触点端接被控负载（与低压区物理隔离）"],
+  notes=["光耦隔离控制信号：EL817集电极接负载端5V、发射极接AO3400栅极并经10kΩ下拉（射极跟随同相驱动），继电器触点通断负载","线圈并联续流二极管吸收关断反压，AO3400栅极下拉防悬空误导通","LED指示继电器吸合状态；EL817选CTR分档料（如B/C档）保证低温与老化余量"],
+  calcs=lambda:["继电器线圈电流约70mA@5V（以所选继电器手册为准），AO3400的RDS(on)≤33mΩ@VGS=4.5V，压降≈2mV可忽略；其5.8A额定为25℃/VGS10V条件，SOT-23实际载流受功耗与铜皮限制，本板70mA无压力",
+                "光耦原边限流：R=(3.3-1.2)/5mA≈420Ω取430Ω得IF≈4.9mA；EL817的CTR最小50%@IF5mA，副边可用IC≥2.4mA，远大于栅极下拉电流约0.45mA；IC极限50mA、普通EL817的VCEO=35V（-G版为80V，下单核对后缀）",
+                "Viso=5000Vrms是1分钟耐压测试值而非工作电压，整板隔离能力由PCB爬电/电气间隙与安规决定",
+                "触点额定10A/250VAC，感性负载（电机/灯具）按额定1/3降额使用"],
+  layout=["强弱电之间开槽隔离，爬电距离≥3mm（市电负载时≥6mm并做安规评估）","触点走线加宽并开窗上锡增强载流","续流二极管紧贴继电器线圈引脚"]),
+ dict(pattern=r"485|rs-?485|modbus", title="RS485通信小板", supply_v=3.3, max_input_v=6.0, priority=30,
+  keys=["sp3485","tvs485","terminal","resistor","capacitor","header","stm32","crystal","ams1117","button"],
+  power_tree=["5V输入 → AMS1117-3.3 → STM32 + SP3485","A/B差分线 → 接线端子（总线侧TVS防护）"],
+  notes=["SP3485供电3.3V±5%，DE//RE并接由主控GPIO控制收发方向（RE=1且DE=0持续约>0.6us进入关断，唤醒接收约需1.8us，Modbus应答延时须留余量）","A/B间预留120Ω终端电阻跳线，总线两端各接一个；RO/DI接主控UART，DE/DI/RE逻辑门限2.0V/0.8V可接3.3V或5V逻辑"],
+  calcs=lambda:["终端电阻120Ω匹配双绞线特性阻抗，仅总线两端节点焊接，中间节点不焊",
+                "A/B上下拉偏置（A上拉、B下拉，560Ω）：空闲差分电压≈3.3×120/(560+120+560)≈0.32V，高于接收器200mV门限，保证空闲态为逻辑1；10kΩ偏置仅约20mV不够",
+                "SP3485最高速率10Mbps、接收门限±200mV（无真失效保护，靠上述偏置定空闲态）、共模范围-7~+12V、空载电流典型约0.4-1mA（驱动总线负载时另计）；9600bps下RS485理论距离可达1200m（实际受线材与节点数影响）",
+                "SMBJ6.5CA截止电压6.5V：共模电压超过约+6.5V时会导通钳位，与-7~+12V共模范围冲突，仅适合同地短总线；长距离/异地总线改SM712类RS485专用TVS并评估隔离"],
+  layout=["A/B差分等长走线，远离电源与晶振","TVS紧贴端子入口，先防护后进芯片","地线与总线地单点连接，预留隔离升级焊盘"]),
+ dict(pattern=r"lora|远距离|无线.*传感|433", title="LoRa远距离传感节点", supply_v=5.0, max_input_v=6.0, priority=20,
+  keys=["typec","stm32","ra02","antenna","ams1117","crystal","resistor","capacitor","button","header","sht30"],
+  power_tree=["Type-C 5V（CC1/CC2各经5.1kΩ下拉到GND）→ AMS1117-3.3 → STM32 + Ra-02（供电2.7-3.6V）+ SHT30","Ra-02发射电流约93mA@433MHz（接收12.15mA），模组规格要求电源峰值供电>200mA，3.3V轨在模组旁放10uF以上储能电容"],
+  notes=["Ra-02走SPI接STM32，DIO0中断脚接主控EXTI，RESET接GPIO或按手册处理","Ra-02天线为IPEX座（弹簧天线是Ra-01），经IPEX转接线接433MHz天线，禁止无天线发射","SHT30走I2C（上拉4.7kΩ，ADDR接地=0x44不可悬空）接STM32，采集温湿度后经LoRa上报"],
+  calcs=lambda:["链路预算按模组规格（非SX1278芯片指标）：发射最高+18dBm，接收灵敏度约-141dBm(SF12/BW125kHz)，理论链路裕量约159dB，空旷地数公里级（实际受天线与环境影响）",
+                "占空比限制：433MHz频段注意当地法规与占空比要求，传感数据低频上报（如1次/分钟）",
+                "天线阻抗50Ω，IPEX转接线与天线按433MHz选型并远离金属件"],
+  layout=["天线远离电池与金属外壳，净空区不铺铜","射频走线短直，模组地焊盘多过孔","传感器远离稳压器热源"]),
+ dict(pattern=r"降压|电源模块|dc-?dc|稳压.*模块|12v转5v|24v转|buck", title="DC-DC降压电源模块", supply_v=12.0, max_input_v=28.0, priority=10,
+  keys=["mp1584","inductor","schottky","ecap","resistor","capacitor","terminal","led","fuse"],
+  power_tree=["输入4.5-28V（极限30V）→ MP1584非同步降压（内部高边MOS+外部SS34续流）→ 输出0.8-25V可调（反馈电阻设定）","输入端保险丝+10uF陶瓷就近去耦+电解滤波，输出端22uF陶瓷+电解并联"],
+  notes=["反馈分压设定输出电压；EN脚极限6V，输入>6V时不可直连VIN，悬空默认开启或经分压使能（阈值约1.5V）","BST经100nF电容接SW（不是接地），COMP经串联RC接地补偿（5V输出手册参考100kΩ+150pF），FREQ电阻接地设定开关频率","SS34续流（阴极接SW），功率电感15uH/饱和电流≥4A；LED指示输出电源状态；MP1584为NRND，新设计优先MP2338等在产料"],
+  calcs=lambda:["输出电压 Vout=0.8×(1+R1/R2)（FB基准0.8V±3%）：要5V取R2=10kΩ、R1=52.5kΩ（取51kΩ得约4.9V）",
+                "开关频率由FREQ电阻设定（100kHz-1.5MHz，RFREQ(kΩ)≈180000/f(kHz)^1.1）：取200kΩ≈500kHz；此时12V→5V、L=15uH纹波ΔIL=(12-5)×(5/12)/(15uH×500kHz)≈0.39A，电感峰值电流=负载+0.2A，饱和电流须留余量；高输入低输出时最小导通时间100ns限制最高频率",
+                "续流二极管平均电流≈Iout×(1-D)：5V/2A输出时约1.17A，SS34(3A)可用但SMA封装发热明显，满载3A时约1.75A建议SS54/SMB封装或改同步降压；整机效率随输入/负载变化，满载须实测温升与纹波，不预设90%"],
+  layout=["输入电容-芯片-电感-输出电容构成的功率环路面积最小","反馈走线远离电感与SW节点，单点接地","SW节点铜皮够用即可，过大增加EMI"]),
+]
+
+CLARIFY = ["供电方式？（Type-C 5V / 锂电池 / 12V适配器 / 其他）",
+           "主控或核心功能？（无主控纯电路 / ESP32 / STM32 / 其他）",
+           "接口与负载？（传感器、电机、继电器、通信接口等）",
+           "尺寸与成本约束？（板子大小、目标BOM预算）",
+           "使用环境？（室内/户外、是否市电相关——市电须专业安规设计）"]
+
+def _assign_refs(parts):
+    """位号唯一化：同前缀按数量分配区间，如 U1/U2、R1-R8、C1-C8、C9-C10。"""
+    counters, out = {}, []
+    for part in parts:
+        prefix = re.match(r"[A-Za-z]+", part.ref).group(0)
+        start = counters.get(prefix, 0) + 1
+        end = start + part.qty - 1
+        counters[prefix] = end
+        ref = f"{prefix}{start}" if part.qty == 1 else f"{prefix}{start}-{prefix}{end}"
+        out.append(dc_replace(part, ref=ref))
+    return out
+
+def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
+    """fetcher(source)->dict 仅供离线测试注入；默认用 fetch_online_price 真实请求。"""
+    warnings, questions = [], []
+    req = requirement or ""
+    req_num = re.sub(r"(?<=\d),(?=\d)", "", req)  # 5,000mA -> 5000mA
+    if len(req) > 2000:
+        warnings.append("需求文本过长：已截取前2000字解析，请精简需求后重新规划")
+        req = req[:2000]
+    # 否定句不参与模板匹配：「不用继电器，做ESP32节点」不应选继电器模板
+    match_text = re.sub(r"(不要|不用|无需|不需要|不含|不做|不想要|别用|不带|没有|去掉|排除)[^，。；;,.]*", "", req)
+    matched = [t for t in sorted(TEMPLATES, key=lambda t: t["priority"])
+               if re.search(t["pattern"], match_text, re.I)]
+    # LoRa传感节点自带温湿度采集：仅因"温湿度"命中的ESP32模板不算多功能冲突
+    if any(t["title"].startswith("LoRa") for t in matched):
+        matched = [t for t in matched if not (t["title"].startswith("ESP32")
+                   and not re.search(r"esp32|物联网|iot", match_text, re.I))]
+    tpl = matched[0] if matched else None
+    if len(matched) > 1:
+        others = "、".join(t["title"] for t in matched[1:])
+        warnings.append(f"需求同时涉及多个模板（另匹配：{others}）：本规划只按「{tpl['title']}」展开，其余功能未包含，请确认是做一块综合板还是拆分")
+    if tpl:
+        title, parts = tpl["title"], [CATALOG[k] for k in tpl["keys"]]
+        notes, power_tree, layout, calcs = tpl["notes"], tpl["power_tree"], tpl["layout"], tpl["calcs"]()
+    else:
+        title = "通用小板（需求未匹配模板）"
+        parts = [CATALOG[k] for k in ["typec","resistor","capacitor","header"]]
+        notes = ["未匹配到内置模板：以下仅通用占位，不可直接打板"]
+        power_tree, layout, calcs = ["待需求明确后规划"], ["待需求明确后规划"], []
+        questions = CLARIFY
+    parts = _assign_refs(parts)
+    if len(req.strip()) < 8:
+        questions = questions or CLARIFY
+        warnings.append("需求描述过于简略：请先回答追问清单再规划，避免选错器件")
+    if re.search(r"锂|lithium|li-?ion|18650|21700", req, re.I) and (
+            not re.search(r"充电|type-?c|charg", req, re.I)
+            or not (tpl and "tp4056" in tpl["keys"])):
+        warnings.append("涉及锂电池：须确认充电管理与保护电路（本模板未含充电/保护时须另行设计）")
+    _cn_volts = {"十二":12,"二十四":24,"三十六":36,"四十八":48,"一百一十":110,"二百二十":220,"三百八十":380}
+    volts_cn = [v for k, v in _cn_volts.items() if re.search(k + r"\s*[vV伏]", req)]
+    volts_pre = [float(m.group(1)) for m in re.finditer(r"(\d+(?:\.\d+)?)\s*[vV伏](?!AC)", req_num)] + volts_cn
+    if re.search(r"220|380|市电|高压|强电|mains|high voltage|\d+\s*VAC", req, re.I) or (volts_pre and max(volts_pre) > 60):
+        warnings.append("涉及市电/高压：本工具不做高压设计，须由专业人员设计并做安规评估")
+    elif tpl and tpl["title"].startswith("继电器") and re.search(r"电灯|灯具|插座|家电|空调|热水器|电饭煲", req):
+        warnings.append("被控负载可能是市电电器：请确认负载电压与电流，市电侧须做隔离与安规评估，触点按感性负载降额")
+    # 电压数值：排除 250VAC 这类触点额定（由高压警告覆盖，不算供电电压）
+    volts = volts_pre
+    if tpl and volts and max(volts) > tpl["max_input_v"]:
+        warnings.append(f"电压不匹配风险：需求提到{max(volts):.0f}V，本模板按最高约{tpl['max_input_v']:.0f}V输入设计，须确认降压/隔离方案后再打板")
+    watts = [float(w) for w in re.findall(r"(\d+(?:\.\d+)?)\s*[wW瓦]", req_num)]
+    amps = [float(a) for a in re.findall(r"(\d+(?:\.\d+)?)\s*[aA安](?![a-zA-Z])", req_num)]
+    amps += [float(a)/1000 for a in re.findall(r"(\d+(?:\.\d+)?)\s*(?:mA|毫安)", req_num)]
+    est_ma = sum(p.current_ma * p.qty for p in parts)
+    if watts and max(watts) > 30:
+        warnings.append(f"功耗超限风险：需求功率{max(watts):.0f}W超出小板模板范围，须做热设计与载流核算")
+    if amps and max(amps) > 3 and "触点" not in req:
+        warnings.append(f"电流超限风险：需求电流{max(amps):.1f}A超出模板器件额定（驱动/降压多为≤3A），须换大功率器件并加宽走线")
+    total = round(sum(p.subtotal for p in parts), 2)
+    total_lo = round(sum(p.qty*p.price_low for p in parts), 2)
+    total_hi = round(sum(p.qty*p.price_high for p in parts), 2)
+    part_dicts = [asdict(p) | {"unit_price_cny": p.unit_price_cny, "subtotal_cny": p.subtotal}
+                  for p in parts]
+    online = {"attempted": bool(online_price), "checked_at": None,
+              "source": "立创商城公开商品页 JSON-LD（item.szlcsc.com，无需登录）",
+              "ok_count": 0, "fallback_count": 0, "bom_total_mixed_cny": None,
+              "note": "未启用在线核价：价格为估算区间（--online-price 可选核价）"}
+    if online_price:
+        fetch = fetcher or fetch_online_price
+        checked_at = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds")
+        online["checked_at"] = checked_at
+        mixed = 0.0
+        for pd in part_dicts:
+            src = ONLINE_SOURCES.get(pd["name"])
+            if not src:
+                pd["online_price_status"] = "未映射公开商品页，保留估算"
+                mixed += pd["subtotal_cny"]
+                continue
+            pd.update(online_model=src["model"], online_lcsc_code=src["lcsc_code"],
+                      online_price_url=src["url"], online_price_checked_at=checked_at)
+            try:
+                got = fetch(src)
+                pd.update(online_price_cny=got["price_cny"],
+                          online_availability=got.get("availability", ""),
+                          online_price_status="ok（立创商城公开页价"
+                          + (f"，库存状态:{got['availability']}" if got.get("availability") else "")
+                          + "，下单前仍须人工核库存/阶梯价）")
+                online["ok_count"] += 1
+                mixed += round(pd["qty"] * got["price_cny"], 2)
+            except Exception as e:  # 网络/验证/解析失败一律回退，不重试、不绕验证
+                pd["online_price_status"] = f"核价失败已回退估算：{type(e).__name__}: {e}"
+                online["fallback_count"] += 1
+                mixed += pd["subtotal_cny"]
+        online["bom_total_mixed_cny"] = round(mixed, 2)
+        online["note"] = (f"在线核价 {online['ok_count']} 件成功、{online['fallback_count']} 件回退估算；"
+                          "混合总价=已核价器件公开页价+其余器件估算中值，非整单报价")
+    return {"requirement": requirement or "", "title": title,
+            "parts": part_dicts, "online_price": online,
+            "bom_total_cny_estimate": total, "bom_total_range_cny": [total_lo, total_hi],
+            "estimated_current_ma": est_ma,
+            "power_tree": power_tree, "schematic_notes": notes, "key_calculations": calcs,
+            "pcb_layout_notes": layout,
+            "manufacturing_checklist": [
+              "原理图 ERC 无报错，网络命名一致（GND/电源网络完整）",
+              "PCB DRC 通过：线宽/间距满足嘉立创工艺能力，板边距≥0.3mm",
+              "丝印不压焊盘，极性器件（LED/电解/二极管）方向标注清晰",
+              "导出 Gerber + 钻孔文件，BOM 与坐标文件（SMT 时）齐全",
+              "下单前在立创商城核对器件库存与实时价格（本估算非报价）",
+              "首版建议打样 5 片验证，再决定批量"],
+            "clarifying_questions": questions, "warnings": warnings,
+            "limitations": ["不生成 .eprj3 工程文件；可导出 bom-csv/netlist(仅元件段)/schematic-json(nets为空) 交给嘉立创EDA CLI Skill 与桌面客户端落图连线",
+                            "价格为数量级估算区间，非实时报价",
+                            "关键器件参数已按公开datasheet核对（见docs/器件参数核对表.md），但克隆料/分档料参数有差异，下单前核对具体料号手册；量产前须实测温升、纹波与EMC"]}
+
+def to_markdown(r: dict) -> str:
+    req_echo = " ".join(str(r["requirement"]).split())[:300]
+    lines = [f"# {r['title']}", "", f"需求：{req_echo}", "", "## 电源树", ""]
+    lines += [f"- {x}" for x in r["power_tree"]]
+    lines += ["", "## 器件选型与BOM成本估算", "",
+             "| 位号 | 器件 | 规格 | 封装 | 数量 | 单价区间(元) | 小计估算(元) | 替代料 | 作用 |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for p in r["parts"]:
+        lines.append(f"| {p['ref']} | {p['name']} | {p['spec']} | {p['package']} | {p['qty']} | {p['price_low']:.2f}-{p['price_high']:.2f} | {p['subtotal_cny']:.2f} | {p['alt']} | {p['role']} |")
+    lo, hi = r["bom_total_range_cny"]
+    lines += ["", f"**BOM 总成本估算：{r['bom_total_cny_estimate']:.2f} 元（区间 {lo:.2f}-{hi:.2f} 元，不含PCB打样与运费，非实时报价）**",
+              f"整板典型工作电流估算：约 {r['estimated_current_ma']:.0f} mA（含板载器件与典型负载，不含堵转/发射峰值）"]
+    op = r.get("online_price") or {}
+    if op.get("attempted"):
+        lines += ["", "## 在线核价（立创商城公开商品页）", "",
+                  f"来源：{op['source']}；核价时间：{op['checked_at']}。{op['note']}。",
+                  "", "| 器件 | 立创型号/编号 | 公开页价(元) | 状态 | 链接 |",
+                  "|---|---|---|---|---|"]
+        for p in r["parts"]:
+            if "online_price_url" in p:
+                price = f"{p['online_price_cny']:.4f}" if "online_price_cny" in p else "—（回退估算）"
+                lines.append(f"| {p['name']} | {p['online_model']} / {p['online_lcsc_code']} | {price} | {p['online_price_status']} | {p['online_price_url']} |")
+        lines += ["", f"**混合总价：{op['bom_total_mixed_cny']:.2f} 元（已核价器件用公开页价，其余仍为估算中值；不含运费/阶梯价，非整单报价）**"]
+    lines += ["", "## 原理图设计说明", ""] + [f"- {n}" for n in r["schematic_notes"]]
+    if r["key_calculations"]:
+        lines += ["", "## 关键计算", ""] + [f"- {c}" for c in r["key_calculations"]]
+    lines += ["", "## PCB布局要点", ""] + [f"- {x}" for x in r["pcb_layout_notes"]]
+    lines += ["", "## 制造文件检查清单", ""] + [f"- [ ] {c}" for c in r["manufacturing_checklist"]]
+    if r["clarifying_questions"]:
+        lines += ["", "## 追问清单（请先确认）", ""] + [f"- {q}" for q in r["clarifying_questions"]]
+    if r["warnings"]:
+        lines += ["", "## 警告", ""] + [f"- ⚠️ {w}" for w in r["warnings"]]
+    lines += ["", "## 限制", ""] + [f"- {x}" for x in r["limitations"]]
+    return "\n".join(lines) + "\n"
+
+def to_csv(r: dict) -> str:
+    buf = io.StringIO(); w = csv.writer(buf)
+    w.writerow(["ref","name","spec","package","qty","price_low_cny","price_high_cny","subtotal_cny","alt","role",
+                "online_price_cny","online_lcsc_code","online_price_status","online_price_url","online_price_checked_at"])
+    for p in r["parts"]:
+        w.writerow([p["ref"],p["name"],p["spec"],p["package"],p["qty"],p["price_low"],p["price_high"],p["subtotal_cny"],p["alt"],p["role"],
+                    p.get("online_price_cny",""),p.get("online_lcsc_code",""),p.get("online_price_status",""),
+                    p.get("online_price_url",""),p.get("online_price_checked_at","")])
+    return buf.getvalue()
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="一句话需求→选型/BOM/电源树/关键计算/布局要点/制造清单")
+    ap.add_argument("requirement", help="例如：做一块锂电池供电的555呼吸灯板，要能Type-C充电")
+    ap.add_argument("--format", choices=["md","json","csv","bom-csv","netlist","schematic-json"], default="md",
+                    help="bom-csv=嘉立创推荐列序BOM；netlist=Protel2(.net)元件段骨架(无网络)；"
+                         "schematic-json=交接用原理图JSON(nets为空待落图)")
+    ap.add_argument("--online-price", action="store_true",
+                    help="可选在线核价：低频单次读立创商城公开商品页价（关键器件），失败回退估算")
+    ap.add_argument("-o","--output", help="输出文件路径，缺省打印到标准输出")
+    a = ap.parse_args(argv)
+    r = plan(a.requirement, online_price=a.online_price)
+    if a.format in ("bom-csv", "netlist", "schematic-json"):
+        import os
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import export_formats as ef
+        codes = {name: s["lcsc_code"] for name, s in ONLINE_SOURCES.items()}
+        out = {"bom-csv": lambda x: ef.to_bom_csv(x, codes),
+               "netlist": ef.to_netlist,
+               "schematic-json": lambda x: ef.to_schematic_json(x, codes)}[a.format](r)
+        if a.format == "netlist":
+            print("注意：netlist仅含元件段、无网络段（规划层无引脚连接数据），"
+                  "导入嘉立创EDA专业版PCB后须补原理图连线，禁止直接打板。", file=sys.stderr)
+    else:
+        out = {"md": to_markdown, "csv": to_csv}.get(a.format, lambda x: json.dumps(x, ensure_ascii=False, indent=2))(r)
+    if a.output:
+        try:
+            with open(a.output,"w",encoding="utf-8") as fh: fh.write(out)
+        except OSError as e:
+            print(f"写入失败：{e}", file=sys.stderr); return 2
+        print(f"已写入 {a.output}")
+    else:
+        sys.stdout.write(out)
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())

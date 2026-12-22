@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""8个模板案例 + 3个异常案例 + 边界案例。运行：python3 tests/run_tests.py"""
+import json, subprocess, sys, pathlib
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+# (名称, 需求, 预期标题, 必含器件, 必含警告关键词或None, 须有追问)
+CASES = [
+  ("案例1 555呼吸灯", "做一块锂电池供电的555呼吸灯板，要能Type-C充电", "555呼吸灯板", ["TP4056","DW01+8205A","ICM7555","AO3400"], None, False),
+  ("案例2 USB转TTL", "做一块CH340C的USB转TTL串口小板，Type-C接口", "USB转TTL串口小板", ["CH340C"], None, False),
+  ("案例3 ESP32温湿度", "做一个ESP32温湿度传感器联网节点，Type-C供电", "ESP32温湿度联网节点", ["ESP32-WROOM-32","SHT30","AMS1117-3.3"], None, False),
+  ("案例4 电机驱动", "做一块双路直流电机驱动板，7.4V锂电池供电", "直流电机驱动板", ["DRV8833","STM32F103C8T6"], None, False),
+  ("案例5 继电器控制", "做一块继电器隔离控制板，控制家里电灯开关", "继电器隔离控制板", ["EL817","继电器 SRD-05VDC","SS14"], None, False),
+  ("案例6 RS485", "做一块RS485通信小板，Modbus从站", "RS485通信小板", ["SP3485","SMBJ6.5CA"], None, False),
+  ("案例7 LoRa传感", "做一个LoRa远距离温湿度传感节点，433MHz", "LoRa远距离传感节点", ["Ra-02 (SX1278)","STM32F103C8T6"], None, False),
+  ("案例8 DC-DC降压", "做一个12V转5V的DC-DC降压电源模块，输出2A", "DC-DC降压电源模块", ["MP1584EN","功率电感"], None, False),
+  ("案例9 异常-市电", "做一块220V市电供电的板子", "通用小板（需求未匹配模板）", [], "高压", True),
+  ("案例10 异常-电压不匹配", "做一个ESP32节点，用24V供电", "ESP32温湿度联网节点", ["ESP32-WROOM-32"], "电压不匹配", False),
+  ("案例11 异常-需求含糊", "做块板", "通用小板（需求未匹配模板）", [], "过于简略", True),
+]
+
+# (名称, 需求, 预期标题, 必含警告关键词或None, 禁含警告关键词或None)
+BOUNDARY = [
+  ("边界1 空需求", "", "通用小板（需求未匹配模板）", "过于简略", None),
+  ("边界2 否定句", "不用继电器，做ESP32温湿度节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界3 24V降压不误报", "做一个24V转5V降压模块", "DC-DC降压电源模块", None, "电压不匹配"),
+  ("边界4 多功能不静默丢弃", "ESP32加继电器控制电灯", "继电器隔离控制板", "多个模板", None),
+  ("边界5 继电器控家电警告", "做一块继电器隔离控制板，控制家里电灯开关", "继电器隔离控制板", "市电电器", None),
+  ("边界6 英文市电", "make a relay board for mains lamp", "继电器隔离控制板", "市电/高压", None),
+  ("边界7 英文锂电", "lithium battery breathing LED board", "555呼吸灯板", "锂电池", None),
+  ("边界8 触点额定不误报", "做一块继电器板，触点10A/250VAC", "继电器隔离控制板", "市电/高压", "电流超限"),
+  ("边界9 毫安电流超限", "做一块直流电机驱动板，电机电流5000mA", "直流电机驱动板", "电流超限", None),
+  ("边界10 超长需求", "无"*5000, "通用小板（需求未匹配模板）", "过长", None),
+  ("边界11 9V供ESP32不漏报", "做一个ESP32节点，9V供电", "ESP32温湿度联网节点", "电压不匹配", None),
+  ("边界12 380V高压警告", "做一个板子接380V", "通用小板（需求未匹配模板）", "市电/高压", None),
+  ("边界13 18650锂电警告", "做一个18650供电的ESP32节点", "ESP32温湿度联网节点", "锂电池", None),
+  ("边界14 否定句不做", "不做继电器，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界15 串口屏不误匹配", "做一个串口屏，带触摸", "通用小板（需求未匹配模板）", None, None),
+  ("边界16 千分位电流超限", "做一块直流电机驱动板，电机电流5,000mA", "直流电机驱动板", "电流超限", None),
+  ("边界17 中文数字电压", "做一个ESP32节点，二十四伏供电", "ESP32温湿度联网节点", "电压不匹配", None),
+]
+
+def main():
+    failed = 0
+    for name, req, title, must, warn, ask in CASES:
+        r = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"), req, "--format","json"],
+                           capture_output=True, text=True)
+        ok = r.returncode == 0
+        data = json.loads(r.stdout) if ok else {}
+        names = [p["name"] for p in data.get("parts",[])]
+        checks = [data.get("title")==title, all(m in names for m in must),
+                  data.get("bom_total_cny_estimate",0) > 0,
+                  len(data.get("manufacturing_checklist",[])) >= 5,
+                  all(p.get("alt") and p.get("price_low",0) <= p.get("price_high",0) for p in data.get("parts",[])),
+                  bool(data.get("power_tree")) and bool(data.get("pcb_layout_notes")),
+                  len({p["ref"] for p in data.get("parts",[])}) == len(data.get("parts",[])),
+                  abs(data.get("bom_total_cny_estimate",0) - sum(p["subtotal_cny"] for p in data.get("parts",[]))) < 0.01,
+                  data.get("bom_total_range_cny",[0,0])[0] <= data.get("bom_total_cny_estimate",0) <= data.get("bom_total_range_cny",[0,0])[1]]
+        if title != "通用小板（需求未匹配模板）":
+            checks.append(len(data.get("key_calculations",[])) >= 2)
+        if warn:
+            checks.append(any(warn in w for w in data.get("warnings",[])))
+        if ask:
+            checks.append(len(data.get("clarifying_questions",[])) >= 3)
+        passed = ok and all(checks)
+        print(f"{'PASS' if passed else 'FAIL'} {name}: 标题={data.get('title')} BOM估算={data.get('bom_total_cny_estimate')}元 区间={data.get('bom_total_range_cny')} 警告={len(data.get('warnings',[]))}条")
+        failed += 0 if passed else 1
+    for name, req, title, warn, forbid in BOUNDARY:
+        r = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"), req, "--format","json"],
+                           capture_output=True, text=True)
+        data = json.loads(r.stdout) if r.returncode == 0 else {}
+        warns = data.get("warnings", [])
+        checks = [r.returncode == 0, data.get("title") == title,
+                  len({p["ref"] for p in data.get("parts",[])}) == len(data.get("parts",[]))]
+        if warn: checks.append(any(warn in w for w in warns))
+        if forbid: checks.append(not any(forbid in w for w in warns))
+        passed = all(checks)
+        print(f"{'PASS' if passed else 'FAIL'} {name}: 标题={data.get('title')} 警告={warns}")
+        failed += 0 if passed else 1
+    # Markdown 注入防护：需求中的换行标题不得成为文档标题
+    r = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"), "做块板\n# 注入标题"],
+                       capture_output=True, text=True)
+    passed = r.returncode == 0 and "\n# 注入标题" not in r.stdout
+    print(f"{'PASS' if passed else 'FAIL'} 边界11 Markdown注入防护")
+    failed += 0 if passed else 1
+    # 在线核价离线测试（注入假 fetcher/HTML，测试本身不联网）
+    sys.path.insert(0, str(ROOT/"scripts"))
+    import hw_plan
+    src = hw_plan.ONLINE_SOURCES["TP4056"]
+    html = ('<html>TP4056 C382139<script type="application/ld+json">'
+            '{"@type":"Product","name":"TPOWER TP4056","offers":{"price":0.4012,'
+            '"priceCurrency":"CNY","availability":"https://schema.org/InStock"}}</script></html>')
+    online_checks = []
+    try:
+        got = hw_plan.parse_online_price(html, src)
+        online_checks.append(("在线1 JSON-LD解析", got["price_cny"] == 0.4012 and got["availability"] == "InStock"))
+    except Exception as e:
+        online_checks.append(("在线1 JSON-LD解析", False)); print("  解析异常:", e)
+    for label, bad in [("在线2 验证码即停", "<html>请完成验证 acw_sc__v2</html>"),
+                       ("在线3 型号串货拒绝", html.replace("C382139", "C999999"))]:
+        try:
+            hw_plan.parse_online_price(bad, src); online_checks.append((label, False))
+        except ValueError:
+            online_checks.append((label, True))
+    r_ok = hw_plan.plan("做一块锂电池供电的555呼吸灯板，要能Type-C充电", online_price=True,
+                        fetcher=lambda s: {"price_cny": 0.4012, "availability": "InStock"})
+    r_bad = hw_plan.plan("做一块CH340C的USB转TTL串口小板", online_price=True,
+                         fetcher=lambda s: (_ for _ in ()).throw(OSError("network down")))
+    online_checks.append(("在线4 成功混合价+来源时间",
+        r_ok["online_price"]["ok_count"] == 1 and r_ok["online_price"]["checked_at"]
+        and r_ok["online_price"]["bom_total_mixed_cny"] != r_ok["bom_total_cny_estimate"]))
+    online_checks.append(("在线5 失败回退估算",
+        r_bad["online_price"]["fallback_count"] == 1
+        and r_bad["online_price"]["bom_total_mixed_cny"] == r_bad["bom_total_cny_estimate"]
+        and any("回退估算" in p.get("online_price_status", "") for p in r_bad["parts"])))
+    for label, passed in online_checks:
+        print(f"{'PASS' if passed else 'FAIL'} {label}")
+        failed += 0 if passed else 1
+    # 中间格式导出（bom-csv/netlist/schematic-json）结构校验，离线
+    import export_formats as ef
+    export_checks = []
+    for label, req in [("导出1 555", "做一块锂电池供电的555呼吸灯板，要能Type-C充电"),
+                       ("导出2 ESP32", "做一个ESP32温湿度传感器联网节点，Type-C供电")]:
+        rr = hw_plan.plan(req)
+        codes = {n: s["lcsc_code"] for n, s in hw_plan.ONLINE_SOURCES.items()}
+        errs = (ef.validate_bom_csv(ef.to_bom_csv(rr, codes))
+                + ef.validate_netlist(ef.to_netlist(rr))
+                + ef.validate_schematic_json(ef.to_schematic_json(rr, codes)))
+        export_checks.append((label + " 三格式校验", not errs))
+        if errs: print("  导出校验错误:", errs)
+    r_cli = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"),
+                            "做一块CH340C的USB转TTL串口小板", "--format", "bom-csv"],
+                           capture_output=True, text=True)
+    export_checks.append(("导出4 校验不崩溃+引脚数",
+        bool(ef.validate_bom_csv("Comment,Description,Designator,Footprint,LibRef,Pins,Quantity,编号\nx,y,U1,SOP-8,z,8,abc,"))
+        and ef._pins("HTSSOP-16(PWP,带散热焊盘)") == "16"
+        and ef._pins("DFN-8(2.5x2.5mm)") == "8"
+        and ef._pins("SOT-23-6+TSSOP-8") == ""))
+    export_checks.append(("导出3 CLI bom-csv表头",
+        r_cli.returncode == 0 and r_cli.stdout.startswith("Comment,Description,Designator,Footprint")))
+    for label, passed in export_checks:
+        print(f"{'PASS' if passed else 'FAIL'} {label}")
+        failed += 0 if passed else 1
+    # 器件参数核对回归（datasheet 修正不得回退，见 docs/器件参数核对表.md）
+    blob = json.dumps([hw_plan.plan(r) for r in (
+        "做一块锂电池供电的555呼吸灯板，要能Type-C充电", "做一个LoRa远距离温湿度传感节点，433MHz",
+        "做一个12V转5V的DC-DC降压电源模块，输出2A", "做一块双路直流电机驱动板，7.4V锂电池供电")],
+        ensure_ascii=False)
+    ds_checks = [("核对1 TP4056公式1100/Rprog", "1100/Rprog" in blob and "1000/Rprog" not in blob),
+                 ("核对2 MP1584非同步", "非同步降压" in blob and "MP1584同步" not in blob),
+                 ("核对3 Ra-02模组指标", "+18dBm" in blob and "-148dBm" not in blob and "弹簧天线或SMA" not in blob),
+                 ("核对4 DRV8833散热封装", "HTSSOP-16(PWP" in blob),
+                 ("核对5 NE555不锂电直供", "NE555/LM555推荐供电4.5-16V" in blob)]
+    for label, passed in ds_checks:
+        print(f"{'PASS' if passed else 'FAIL'} {label}")
+        failed += 0 if passed else 1
+    total = len(CASES) + len(BOUNDARY) + 1 + len(online_checks) + len(export_checks) + len(ds_checks)
+    print(f"\n结果：{total-failed}/{total} 通过")
+    return 1 if failed else 0
+if __name__ == "__main__":
+    raise SystemExit(main())
