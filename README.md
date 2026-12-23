@@ -32,6 +32,12 @@
 ```
 
 ## 快速开始
+安装：克隆本仓库后即可运行，无需 pip 安装任何包。
+```bash
+git clone https://github.com/Wang1988Dev/hw-wish-planner.git
+cd hw-wish-planner
+python3 tests/run_tests.py   # 先验证环境，预期 133/133 通过
+```
 环境：Python 3.10+，无第三方依赖，默认离线运行；`--online-price` 时才联网核价（见下）。
 
 ```bash
