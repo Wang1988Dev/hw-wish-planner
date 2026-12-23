@@ -2,10 +2,10 @@
   "requirement": "做一个ESP32温湿度传感器联网节点，Type-C供电",
   "title": "ESP32温湿度联网节点",
   "boards": 1,
-  "bom_total_boards_cny_estimate": 22.06,
+  "bom_total_boards_cny_estimate": 24.64,
   "bom_total_boards_range_cny": [
-    17.02,
-    27.03
+    16.88,
+    32.33
   ],
   "connections": [
     {
@@ -55,6 +55,8 @@
       "note": "天线净空区禁铺铜走线"
     }
   ],
+  "parameters": {},
+  "adaptations": [],
   "parts": [
     {
       "ref": "J1",
@@ -78,13 +80,13 @@
       "package": "SMD模组",
       "qty": 1,
       "price_low": 10.0,
-      "price_high": 15.0,
+      "price_high": 17.9,
       "alt": "ESP32-WROOM-32E(同封装)/ESP32-C3模组",
       "role": "主控与无线",
       "supply_v": "3.0-3.6V,电源须≥500mA",
       "current_ma": 160,
-      "unit_price_cny": 12.5,
-      "subtotal_cny": 12.5
+      "unit_price_cny": 13.95,
+      "subtotal_cny": 13.95
     },
     {
       "ref": "U2",
@@ -92,14 +94,14 @@
       "spec": "LDO 3.3V/1A 压差1.1V典型/1.3V最大@0.8A",
       "package": "SOT-223",
       "qty": 1,
-      "price_low": 0.25,
-      "price_high": 0.45,
+      "price_low": 0.11,
+      "price_high": 0.65,
       "alt": "ME6211C33(低压差,电流较小)",
       "role": "3.3V稳压",
       "supply_v": "输入≥4.6V(建议≤12V,极限15V)→3.3V",
       "current_ma": 5,
-      "unit_price_cny": 0.35,
-      "subtotal_cny": 0.35
+      "unit_price_cny": 0.38,
+      "subtotal_cny": 0.38
     },
     {
       "ref": "U3",
@@ -108,13 +110,13 @@
       "package": "DFN-8(2.5x2.5mm)",
       "qty": 1,
       "price_low": 5.0,
-      "price_high": 8.0,
+      "price_high": 10.2,
       "alt": "SHT40/AHT20(低成本)",
       "role": "环境感知",
       "supply_v": "2.15-5.5V",
       "current_ma": 0.6,
-      "unit_price_cny": 6.5,
-      "subtotal_cny": 6.5
+      "unit_price_cny": 7.6,
+      "subtotal_cny": 7.6
     },
     {
       "ref": "R1-R8",
@@ -201,10 +203,10 @@
     "bom_total_mixed_cny": null,
     "note": "未启用在线核价：价格为估算区间（--online-price 可选核价）"
   },
-  "bom_total_cny_estimate": 22.06,
+  "bom_total_cny_estimate": 24.64,
   "bom_total_range_cny": [
-    17.02,
-    27.03
+    16.88,
+    32.33
   ],
   "estimated_current_ma": 165.6,
   "power_tree": [

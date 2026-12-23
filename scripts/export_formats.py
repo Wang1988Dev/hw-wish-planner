@@ -150,10 +150,12 @@ def validate_bom_csv(text: str, warnings: list | None = None) -> list:
             errors.append(f"Quantity与位号数不符或<1: {row[2]}")
         if not refs:
             errors.append(f"Designator为空: {row}")
-        if not row[0] or not row[3] or not row[4]:
-            errors.append(f"Comment/Footprint/LibRef为空: {row}")
-        if row[5] and not row[5].isdigit():
-            errors.append(f"Pins不是数字: {row}")
+        if not row[0].strip() or not row[1].strip() or not row[3].strip() or not row[4].strip():
+            errors.append(f"Comment/Description/Footprint/LibRef为空: {row}")
+        if row[5] and (not row[5].isdigit() or int(row[5]) < 1):
+            errors.append(f"Pins不是正整数: {row}")
+        if row[7].strip() and not re.fullmatch(r"C\d+", row[7].strip()):
+            errors.append(f"立创编号格式非法（须为C+数字或留空）: {row}")
         for w in warnings or []:
             if w not in row[1]:
                 errors.append(f"BOM行未内嵌安全警告: {row[2]}")
@@ -201,30 +203,54 @@ def validate_schematic_json(text: str) -> list:
     errors = []
     if doc.get("schema") != "hw-wish-planner/schematic-json":
         errors.append("schema标识不符")
+    if doc.get("schema_version") != 1:
+        errors.append("schema_version缺失或版本不支持")
     if not doc.get("title"):
         errors.append("title为空")
     if not isinstance(doc.get("warnings"), list):
         errors.append("warnings缺失（安全警告不得省略）")
+    if not isinstance(doc.get("limitations"), list) or not doc["limitations"]:
+        errors.append("limitations缺失（限制标注不得省略）")
     gate = doc.get("safety_gate")
     if not isinstance(gate, dict) or gate.get("level") not in ("none", "caution", "blocked"):
         errors.append("safety_gate缺失或等级非法（安全门禁不得省略）")
     elif gate.get("level") == "blocked" and not gate.get("critical_warnings"):
         errors.append("safety_gate=blocked但critical_warnings为空")
+    elif isinstance(doc.get("warnings"), list):
+        # warnings 与 safety_gate 须一致：有警告不得标 none，
+        # 高危警告不得降级为 caution/none（与 hw_plan._CRITICAL_MARKERS 同口径）
+        critical_markers = ("市电/高压", "市电电器", "磷酸铁锂不适用", "串联锂电池",
+                            "电压不匹配", "低压输入", "功耗超限", "电流超限",
+                            "频段不匹配", "升压需求不适用", "涉及锂电池", "禁止直接套用")
+        has_critical = any(any(m in str(w) for m in critical_markers)
+                           for w in doc["warnings"])
+        if doc["warnings"] and gate.get("level") == "none":
+            errors.append("warnings非空但safety_gate.level=none（警告与门禁不一致）")
+        if has_critical and gate.get("level") != "blocked":
+            errors.append("warnings含高危警告但safety_gate未阻断（门禁被降级）")
+        if gate.get("level") == "blocked" and not has_critical:
+            errors.append("safety_gate=blocked但warnings无高危警告（不一致）")
     components = doc.get("components", [])
     refs = [c.get("designator", "") for c in components if isinstance(c, dict)]
     if not refs or len(refs) != len(components) or len(refs) != len(set(refs)) or not all(refs):
         errors.append("components为空或位号重复/为空")
     for c in components:
-        if isinstance(c, dict) and (not c.get("name") or not c.get("footprint")):
-            errors.append(f"component缺name/footprint: {c}")
+        if isinstance(c, dict) and (not c.get("name") or not c.get("footprint")
+                                    or not c.get("spec") or not c.get("role")):
+            errors.append(f"component缺name/footprint/spec/role: {c}")
+        if isinstance(c, dict) and c.get("lcsc_code") \
+                and not re.fullmatch(r"C\d+", str(c["lcsc_code"]).strip()):
+            errors.append(f"component立创编号格式非法: {c}")
     if doc.get("nets") != [] or "未生成" not in doc.get("net_status", ""):
         errors.append("nets/net_status未如实标注未生成")
     conns = doc.get("connections", [])
     if not isinstance(conns, list) or any(
             not isinstance(c, dict) or not c.get("net")
             or not isinstance(c.get("endpoints"), list) or len(c["endpoints"]) < 2
+            or len(set(map(str, c["endpoints"]))) != len(c["endpoints"])
+            or any(not str(e).strip() for e in c["endpoints"])
             for c in conns):
-        errors.append("connections结构非法（须为含net与≥2端点的列表）")
+        errors.append("connections结构非法（须为含net与≥2个互不相同非空端点的列表）")
     if not isinstance(doc.get("parameters"), dict) or not isinstance(doc.get("adaptations"), list):
         errors.append("parameters/adaptations缺失（参数化定制记录不得省略）")
     if not doc.get("import_steps"):

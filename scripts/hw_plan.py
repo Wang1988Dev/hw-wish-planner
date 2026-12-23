@@ -31,20 +31,20 @@ CATALOG = {
  "led": P("D1","LED","0805 任意色 Vf≈2.0V","0805",1,0.05,0.12,"0603 LED","发光指示","",10),
  "mosfet": P("Q1","AO3400","N沟道MOSFET 30V/5.8A@25℃ RDS(on)≤33mΩ@VGS4.5V","SOT-23",1,0.15,0.35,"SI2302","LED/负载驱动开关","VGS≤±12V",0),
  "ch340c": P("U1","CH340C","USB转TTL 内置时钟","SOP-16",1,1.40,2.20,"CH340N(ESSOP-10)/CP2102","串口桥接","4.0-5.3V或3.1-3.6V",7),
- "esp32": P("U1","ESP32-WROOM-32","Wi-Fi/BT模组 4MB Flash(NRND,新设计优先32E)","SMD模组",1,10.0,15.0,"ESP32-WROOM-32E(同封装)/ESP32-C3模组","主控与无线","3.0-3.6V,电源须≥500mA",160),
- "ams1117": P("U2","AMS1117-3.3","LDO 3.3V/1A 压差1.1V典型/1.3V最大@0.8A","SOT-223",1,0.25,0.45,"ME6211C33(低压差,电流较小)","3.3V稳压","输入≥4.6V(建议≤12V,极限15V)→3.3V",5),
- "sht30": P("U3","SHT30","温湿度 I2C ±0.2℃典型(0-65℃)/±2%RH典型","DFN-8(2.5x2.5mm)",1,5.0,8.0,"SHT40/AHT20(低成本)","环境感知","2.15-5.5V",0.6),
- "drv8833": P("U1","DRV8833","双路H桥 1.5A RMS/2A峰值每路(VM5V,25℃,散热封装)","HTSSOP-16(PWP,带散热焊盘)",1,2.5,4.0,"TB6612FNG(1.2A/路)","直流电机驱动","VM 2.7-10.8V(极限11.8V)",2),
+ "esp32": P("U1","ESP32-WROOM-32","Wi-Fi/BT模组 4MB Flash(NRND,新设计优先32E)","SMD模组",1,10.0,17.9,"ESP32-WROOM-32E(同封装)/ESP32-C3模组","主控与无线","3.0-3.6V,电源须≥500mA",160),
+ "ams1117": P("U2","AMS1117-3.3","LDO 3.3V/1A 压差1.1V典型/1.3V最大@0.8A","SOT-223",1,0.11,0.65,"ME6211C33(低压差,电流较小)","3.3V稳压","输入≥4.6V(建议≤12V,极限15V)→3.3V",5),
+ "sht30": P("U3","SHT30","温湿度 I2C ±0.2℃典型(0-65℃)/±2%RH典型","DFN-8(2.5x2.5mm)",1,5.0,10.2,"SHT40/AHT20(低成本)","环境感知","2.15-5.5V",0.6),
+ "drv8833": P("U1","DRV8833","双路H桥 1.5A RMS/2A峰值每路(VM5V,25℃,散热封装)","HTSSOP-16(PWP,带散热焊盘)",1,2.5,6.1,"TB6612FNG(1.2A/路)","直流电机驱动","VM 2.7-10.8V(极限11.8V)",2),
  "motor": P("M1","直流减速电机接口","XH2.54-2P 引出","插件",2,0.20,0.40,"焊盘直出","电机接入","VM",500),
  "relay": P("K1","继电器 SRD-05VDC","5V线圈 10A/250VAC触点","插件",1,1.8,2.8,"HK4100F-DC5V(小型)","强电负载通断","5V",70),
  "opto": P("U1","EL817","光耦 CTR50-600%@IF5mA Viso5000Vrms(1分钟测试)","DIP-4(贴片版EL817S)",1,0.25,0.45,"PC817","控制端与负载隔离","IF≤60mA,IC≤50mA",5),
  "diode": P("D1","SS14","肖特基二极管 1A/40V","SMA",1,0.08,0.15,"1N4007(慢速)","继电器线圈续流","",0),
- "sp3485": P("U1","SP3485","RS485收发器 半双工 最高10Mbps","SOP-8",1,0.90,1.60,"MAX3485/SN65HVD75","RS485差分通信","3.3V±5%",1),
+ "sp3485": P("U1","SP3485","RS485收发器 半双工 最高10Mbps","SOP-8",1,0.65,1.60,"MAX3485/SN65HVD75","RS485差分通信","3.3V±5%",1),
  "tvs485": P("D1","SMBJ6.5CA","双向TVS 截止6.5V(仅同地短总线,见说明)","SMB",1,0.30,0.55,"SM712(RS485专用非对称TVS)","RS485总线浪涌防护","",0),
  "terminal": P("J2","接线端子","KF301-3P 5.08mm","插件",1,0.35,0.60,"XH2.54-3P","A/B/GND引出","",0),
  "ra02": P("U2","Ra-02 (SX1278)","LoRa 410-525MHz模组 SPI 发射最高+18dBm IPEX天线座","SMD-16模组",1,18.0,26.0,"E32-433T20D(串口LoRa)","远距离无线通信","2.7-3.6V,峰值供电>200mA",93),
- "stm32": P("U1","STM32F103C8T6","ARM Cortex-M3 72MHz","LQFP-48",1,6.0,9.0,"GD32F103C8T6/APM32F103","主控","3.3V",40),
- "mp1584": P("U1","MP1584EN","非同步降压 3A 输入4.5-28V(NRND,新设计见替代料)","SOIC-8E(散热焊盘)",1,1.2,2.0,"MP2338(MPS推荐,非引脚兼容)/TPS54331","DC-DC降压","4.5-28V→0.8-25V可调",0.1),
+ "stm32": P("U1","STM32F103C8T6","ARM Cortex-M3 72MHz","LQFP-48",1,5.5,9.0,"GD32F103C8T6/APM32F103","主控","3.3V",40),
+ "mp1584": P("U1","MP1584EN","非同步降压 3A 输入4.5-28V(NRND原厂价已大涨,新设计见替代料)","SOIC-8E(散热焊盘)",1,1.2,14.4,"MP2338(MPS推荐,非引脚兼容)/TPS54331","DC-DC降压","4.5-28V→0.8-25V可调",0.1),
  "inductor": P("L1","功率电感","15uH 饱和电流≥4A 屏蔽","SMD",1,0.40,0.70,"CDRH74系列(核对Isat)","降压储能","",0),
  "schottky": P("D1","SS34","肖特基 3A/40V","SMA",1,0.15,0.30,"SS54(5A)","续流二极管","",0),
  "resistor": P("R","电阻","0805 1%","0805",8,0.01,0.03,"0603电阻","限流/分压/上拉","",0),
@@ -60,7 +60,8 @@ CATALOG = {
  "buzzer": P("BZ1","有源蜂鸣器","3.3V/5V 直流有源(通电即响)","插件",1,0.80,1.60,"无源蜂鸣器(须PWM驱动)","声音提示","3.3V",30),
 }
 
-# 在线核价映射（人工核对过的立创商城公开商品页，2026-12-22）。
+# 在线核价映射（人工核对过的立创商城公开商品页，2026-12-22 首批3件；
+# 2026-12-23 扩至9件并实测核价，价格区间已按克隆料-原厂料实测跨度校准）。
 # 只映射型号/封装与模板器件明确对应的关键器件；通用件（电阻电容等）规格不唯一，不核价。
 # 官方开放平台（open.jlc.com）元器件 API 需企业审核与 appid/accesskey，不在本工具范围内。
 ONLINE_SOURCES = {
@@ -71,6 +72,20 @@ ONLINE_SOURCES = {
  # 模板规格为 4MB Flash，对应立创型号 ESP32-WROOM-32-N4（N4=4MB）
  "ESP32-WROOM-32": dict(model="ESP32-WROOM-32-N4", lcsc_code="C82899",
                         url="https://item.szlcsc.com/84060.html"),
+ "AMS1117-3.3": dict(model="AMS1117-3.3", lcsc_code="C6186",
+                     url="https://item.szlcsc.com/6652.html"),
+ "STM32F103C8T6": dict(model="STM32F103C8T6", lcsc_code="C8734",
+                       url="https://item.szlcsc.com/9243.html"),
+ # 模板 SHT30 对应 Sensirion SHT30-DIS-B2.5KS（DFN-8-EP 2.5x2.5）
+ "SHT30": dict(model="SHT30-DIS-B2.5KS", lcsc_code="C77361",
+               url="https://item.szlcsc.com/78489.html"),
+ # 模板 HTSSOP-16(PWP) 对应 TI DRV8833PWPR
+ "DRV8833": dict(model="DRV8833PWPR", lcsc_code="C50506",
+                 url="https://item.szlcsc.com/51516.html"),
+ "SP3485": dict(model="SP3485EN-L/TR", lcsc_code="C8963",
+                url="https://item.szlcsc.com/9482.html"),
+ "MP1584EN": dict(model="MP1584EN-LF-Z", lcsc_code="C15051",
+                  url="https://item.szlcsc.com/15724.html"),
 }
 _BLOCK_MARKERS = ("acw_sc__v2", "人机验证", "滑动验证", "请输入验证码", "请完成验证")
 
@@ -181,7 +196,7 @@ TEMPLATES = [
                 "占空比限制：433MHz频段注意当地法规与占空比要求，传感数据低频上报（如1次/分钟）",
                 "天线阻抗50Ω，IPEX转接线与天线按433MHz选型并远离金属件"],
   layout=["天线远离电池与金属外壳，净空区不铺铜","射频走线短直，模组地焊盘多过孔","传感器远离稳压器热源"]),
- dict(pattern=r"降压|电源模块|dc-?dc|稳压.*模块|12v转5v|24v转|buck", title="DC-DC降压电源模块", supply_v=12.0, max_input_v=28.0, priority=10,
+ dict(pattern=r"降压|电源模块|电源板|dc-?dc|稳压.*模块|12v转5v|24v转|buck", title="DC-DC降压电源模块", supply_v=12.0, max_input_v=28.0, priority=10,
   keys=["mp1584","inductor","schottky","ecap","resistor","capacitor","terminal","led","fuse"],
   power_tree=["输入4.5-28V（极限30V）→ MP1584非同步降压（内部高边MOS+外部SS34续流）→ 输出0.8-25V可调（反馈电阻设定）","输入端保险丝+10uF陶瓷就近去耦+电解滤波，输出端22uF陶瓷+电解并联"],
   notes=["反馈分压设定输出电压；EN脚极限6V，输入>6V时不可直连VIN，悬空默认开启或经分压使能（阈值约1.5V）","BST经100nF电容接SW（不是接地），COMP经串联RC接地补偿（5V输出手册参考100kΩ+150pF），FREQ电阻接地设定开关频率","SS34续流（阴极接SW），功率电感15uH/饱和电流≥4A；LED指示输出电源状态；MP1584为NRND，新设计优先MP2338等在产料"],
@@ -336,13 +351,14 @@ def _range_values(req: str, unit_pattern: str) -> list:
 _NEG_BEFORE = re.compile(
     r"(?:千万不要|千万别|请不要|请勿|不要|不用|无需|无须|不需|不需要|不含|不做|不想要|不想用|"
     r"不打算用|没打算用|不考虑|不用考虑|不使用|不采用|不加|别用|别加|不带|没有|没必要|禁止|"
-    r"避免|去掉|排除|跳过|省略|省去|取消|勿|别|非|"
+    r"避免|去掉|排除|跳过|省略|省去|取消|拒绝|勿|别|非|"
     r"without(?:\s+(?:using|a|an|the))?|skip(?:\s+(?:the|a|an))?|"
     r"omit(?:\s+(?:the|a|an))?|exclude(?:\s+(?:the|a|an))?|no|not)"
-    r"\s*(?:用|使用|加|做|要|考虑)?\s*$", re.I)
+    r"\s*(?:用到|使用|用|带|加|做|要|考虑)?\s*$", re.I)
 _NEG_AFTER = re.compile(
     r"^\s*(?:这块|这个|这一块|该功能|功能|模块)?\s*(?:就|先)?\s*"
-    r"(?:免了吧|免了|不用了|不要了|不需要|不用考虑|可以省略|省略掉|省略|算了|"
+    r"(?:免了吧|免了|免谈|不用了|不要了|就别要了|别要了|别要|就先不加了|先不加了|不加了|"
+    r"去掉吧|去掉|不需要|不用考虑|可以省略|省略掉|省略|算了|"
     r"不要(?=$|[，。；,.;\s了啦])|不用(?=$|[，。；,.;\s了啦])|别用|不行|pass|skip|omit|"
     r"is\s+not\s+(?:needed|required)|isn'?t\s+(?:needed|required)|not\s+(?:needed|required))",
     re.I)
@@ -350,7 +366,7 @@ _NEG_AFTER = re.compile(
 # 高危警告分类：制造类导出（bom-csv/netlist/schematic-json）默认阻断，
 # 须用户显式 --acknowledge-safety-warnings 后才导出，并生成醒目警告文件。
 _CRITICAL_MARKERS = (
-    "市电/高压", "市电电器", "磷酸铁锂不适用", "串联锂电池不适用",
+    "市电/高压", "市电电器", "磷酸铁锂不适用", "串联锂电池",
     "电压不匹配", "低压输入", "功耗超限", "电流超限", "频段不匹配",
     "升压需求不适用", "涉及锂电池", "禁止直接套用",
 )
@@ -536,7 +552,7 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
         if p:
             p.qty = qty
     if tpl and title.startswith("DC-DC"):
-        pair = re.search(r"(\d+(?:\.\d+)?)\s*[vV伏]?\s*(?:转|降到|降至|→|->)\s*"
+        pair = re.search(r"(\d+(?:\.\d+)?)\s*[vV伏]?\s*(?:转|变|降到|降至|降|→|->)\s*"
                          r"(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
         if not pair:
             vin_m = re.search(r"输入\s*(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
@@ -576,7 +592,7 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
                                  f"输入电流按效率85%粗估约{vout*iout/(vin*0.85):.2f}A（仅选保险丝量级，效率须实测）")
                     adaptations.append(f"输出电流{iout:g}A：续流二极管与输入保险丝按实际电流核算")
     if tpl and title.startswith("继电器"):
-        n = _count_any(req, r"路\s*(?:继电器|隔离控制|控制板|输出)", r"继电器", r"路")
+        n = _count_any(req, r"(?:路|通道)\s*(?:继电器|隔离控制|控制板|输出)", r"继电器", r"(?:路|通道)")
         if n:
             if n > 16:
                 warnings.append(f"电流超限风险：{n}路继电器超出模板范围（上限16路），已按16路规划，更多路须分组供电与驱动")
@@ -678,16 +694,19 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
             or not (tpl and "tp4056" in tpl["keys"])):
         warnings.append("涉及锂电池：须确认充电管理与保护电路（本模板未含充电/保护时须另行设计）")
     volts_pre = ([float(m.group(1)) for m in re.finditer(
-                      r"(\d+(?:\.\d+)?)\s*(?:[vV](?![a-zA-Z])|伏特|伏)(?!\s*AC)", req_num)]
+                      r"(\d+(?:\.\d+)?)\s*(?:[vV](?:DC|AC)?(?![a-zA-Z])|伏特|伏)(?!\s*AC)", req_num)]
                  + [float(m.group(1)) * 1000 for m in re.finditer(r"(\d+(?:\.\d+)?)\s*[kK][vV]", req_num)]
                  + [float(m.group(1)) / 1000 for m in re.finditer(r"(\d+(?:\.\d+)?)\s*m[vV](?![a-zA-Z])", req_num)]
                  + _range_values(req_num, r"(?:[vV](?![a-zA-Z])|伏特|伏)")
                  + _cn_values(req, r"(?:伏特|伏)"))
-    if re.search(r"220|380|市电|高压|强电|mains|high voltage|\d+(?:\.\d+)?\s*V\s*AC|"
+    if re.search(r"220|380|市电|高压|强电|家用电|插座|墙插|电网|mains|high voltage|\d+(?:\.\d+)?\s*V\s*AC|"
                  r"\bAC\s*\d+(?:\.\d+)?\s*V?\b|\d+(?:\.\d+)?\s*(?:伏特|伏)\s*交流|交流电", req, re.I) \
             or (volts_pre and max(volts_pre) > 60):
         warnings.append("涉及市电/高压：本工具不做高压设计，须由专业人员设计并做安规评估")
-    elif tpl and tpl["title"].startswith("继电器") and re.search(r"电灯|台灯|吊灯|吸顶灯|灯具|插座|家电|空调|热水器|电饭煲", req):
+    elif tpl and tpl["title"].startswith("继电器") and re.search(
+            r"电灯|台灯|吊灯|吸顶灯|灯具|插座|家电|空调|热水器|电饭煲|电饭锅|电热水壶|热水壶|"
+            r"微波炉|电暖器|取暖器|洗衣机|冰箱|油烟机|电磁炉|电动车|烤箱|洗碗机|净水器|"
+            r"电动门|卷帘门", req):
         warnings.append("被控负载可能是市电电器：请确认负载电压与电流，市电侧须做隔离与安规评估，触点按感性负载降额")
     # 电压数值：排除 250VAC 这类触点额定（由高压警告覆盖，不算供电电压）
     volts = volts_pre
@@ -710,15 +729,23 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
     if amps and max(amps) > 3 and "触点" not in req:
         warnings.append(f"电流超限风险：需求电流{max(amps):.1f}A超出模板器件额定（驱动/降压多为≤3A），须换大功率器件并加宽走线")
     # 模板参数盲区：选型与需求参数不符时必须警告，不能静默套用
-    if re.search(r"磷酸铁锂|lifepo4|\blfp\b", req, re.I):
+    if re.search(r"磷酸铁锂|铁锂|lifepo4|\blfp\b", req, re.I):
         warnings.append("磷酸铁锂不适用本模板充电/保护：TP4056浮充4.2V、DW01过充保护4.30V，"
                         "而磷酸铁锂满充约3.65V，禁止直接套用，须换磷酸铁锂专用充电与保护电路")
-    if tpl and "tp4056" in tpl["keys"] and re.search(
-            r"(两节|二节|2节|2s|两串|串联).{0,8}(锂|18650|21700)|(锂|18650|21700).{0,8}串联", req, re.I):
+    _serial_li = re.search(
+        r"(?:两节|二节|三节|四节|\d+\s*节|两串|三串|四串|\d+\s*串|\d+\s*[sS](?![a-zA-Z])|串联)"
+        r".{0,8}(?:锂|18650|21700)|(?:锂|18650|21700).{0,8}(?:串联|\d+\s*串|\d+\s*[sS](?![a-zA-Z]))",
+        req, re.I)
+    if tpl and "tp4056" in tpl["keys"] and _serial_li:
         warnings.append("串联锂电池不适用TP4056：TP4056仅单节充电，串联电芯须均衡充电与串联保护，禁止直接套用")
+    elif _serial_li:
+        warnings.append("串联锂电池风险：串联电芯须均衡充电、串联保护与按串联电压核算供电范围，"
+                        "不得按单节锂电模板直接套用")
     if tpl and tpl["title"].startswith("LoRa"):
         freqs = ([float(f) for f in re.findall(r"(\d+(?:\.\d+)?)\s*(?:MHz|兆赫兹|兆赫|兆)", req_num, re.I)]
                  + [float(f) * 1000 for f in re.findall(r"(\d+(?:\.\d+)?)\s*GHz", req_num, re.I)]
+                 + [float(f) for f in re.findall(r"(\d+(?:\.\d+)?)\s*M(?![a-zA-Z])", req_num)
+                    if 300 <= float(f) <= 3000]  # 868M/433M 简写（LoRa语境）
                  + _cn_values(req, r"(?:兆赫兹|兆赫|兆)"))
         for f in freqs:
             if f < 410 or f > 525:
@@ -727,14 +754,14 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
             elif abs(f - 433) > 1:  # 433.92MHz 等433频段标称写法不误报
                 warnings.append(f"频段参数风险：需求{f:.0f}MHz在Ra-02范围内，但模板天线为433MHz，"
                                 "须按实际频段选天线并核对当地法规与占空比")
-    _boost_pair = re.search(r"(\d+(?:\.\d+)?)\s*[vV伏]?\s*转\s*(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
+    _boost_pair = re.search(r"(\d+(?:\.\d+)?)\s*[vV伏]?\s*(?:转|变|升到|升至|升)\s*(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
     if (tpl is None or tpl["title"].startswith("DC-DC")) and (
             re.search(r"升压|boost", req, re.I)
             or (_boost_pair and float(_boost_pair.group(2)) > float(_boost_pair.group(1)))):
         warnings.append("升压需求不适用降压模板：MP1584为降压拓扑不能升压，须改升压（Boost）拓扑重新选型")
     if tpl and "ams1117" in tpl["keys"]:
         low_in = ([float(m.group(1)) for m in re.finditer(
-            r"(\d+(?:\.\d+)?)\s*(?:[vV]|伏特|伏)\s*(?:供电|输入|电源)", req_num)]
+            r"(\d+(?:\.\d+)?)\s*(?:[vV](?:DC|AC)?|伏特|伏)\s*(?:供电|输入|电源)", req_num)]
             + [float(m.group(1)) / 1000 for m in re.finditer(
                 r"(\d+(?:\.\d+)?)\s*m[vV]\s*(?:供电|输入|电源)", req_num)]
             + _cn_values(req, r"(?:伏特|伏)\s*(?:供电|输入|电源)"))

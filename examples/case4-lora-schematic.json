@@ -3,6 +3,9 @@
   "schema_version": 1,
   "title": "LoRa远距离传感节点",
   "requirement": "做一个LoRa远距离温湿度传感节点，433MHz",
+  "modules": [
+    "LoRa远距离传感节点"
+  ],
   "components": [
     {
       "designator": "J1",
@@ -23,7 +26,7 @@
       "role": "主控",
       "supply_v": "3.3V",
       "alt": "GD32F103C8T6/APM32F103",
-      "lcsc_code": "",
+      "lcsc_code": "C8734",
       "pins": []
     },
     {
@@ -56,7 +59,7 @@
       "role": "3.3V稳压",
       "supply_v": "输入≥4.6V(建议≤12V,极限15V)→3.3V",
       "alt": "ME6211C33(低压差,电流较小)",
-      "lcsc_code": "",
+      "lcsc_code": "C6186",
       "pins": []
     },
     {
@@ -287,7 +290,7 @@
       "role": "环境感知",
       "supply_v": "2.15-5.5V",
       "alt": "SHT40/AHT20(低成本)",
-      "lcsc_code": "",
+      "lcsc_code": "C77361",
       "pins": []
     }
   ],

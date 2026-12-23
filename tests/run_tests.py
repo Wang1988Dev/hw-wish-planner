@@ -78,6 +78,22 @@ BOUNDARY = [
   ("边界56 改述-农田LoRa", "农田里几公里外传温湿度，LoRa低功耗节点", "LoRa远距离传感节点", None, None),
   ("边界57 改述-车载降压", "车载12V降到5V给手机充电的电源模块", "DC-DC降压电源模块", None, None),
   ("边界58 STM32主控不误报多模板", "做一块双路直流电机驱动板，STM32主控，7.4V锂电池供电", "直流电机驱动板", None, "多个模板"),
+  ("边界59 否定长尾别要了", "继电器就别要了，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界60 否定长尾不用带", "不用带继电器，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界61 否定长尾不需要用到", "不需要用到继电器，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界62 否定长尾把去掉", "把继电器去掉，做ESP32节点", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界63 否定长尾先不加了", "ESP32节点，继电器就先不加了", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界64 否定长尾拒绝免谈", "做ESP32节点，拒绝继电器，继电器免谈", "ESP32温湿度联网节点", None, "多个模板"),
+  ("边界65 市电同义词家用电", "做一块板子接家用电", "通用小板（需求未匹配模板）", "市电/高压", None),
+  ("边界66 市电同义词插座电网", "做一块板子插插座供电，接电网", "通用小板（需求未匹配模板）", "市电/高压", None),
+  ("边界67 继电器控微波炉", "做一块继电器隔离控制板，控制微波炉", "继电器隔离控制板", "市电电器", None),
+  ("边界68 继电器控洗衣机冰箱", "做一块继电器隔离控制板，控制洗衣机和冰箱", "继电器隔离控制板", "市电电器", None),
+  ("边界69 铁锂简称不套TP4056", "做一块铁锂电池供电的555呼吸灯，Type-C充电", "555呼吸灯板", "磷酸铁锂不适用", None),
+  ("边界70 2串锂电不套TP4056", "做一块2串锂电池的555呼吸灯，Type-C充电", "555呼吸灯板", "串联锂电池不适用", None),
+  ("边界71 3S锂电串联警告", "做一个3S锂电池供电的电机驱动板", "直流电机驱动板", "串联锂电池", None),
+  ("边界72 VDC电压写法", "做一个ESP32节点，12VDC供电", "ESP32温湿度联网节点", "电压不匹配", None),
+  ("边界73 LoRa868M简写", "做一个LoRa节点，868M", "LoRa远距离传感节点", "频段不匹配", None),
+  ("边界74 电源板降压改述", "做个电源板24V降5V", "DC-DC降压电源模块", None, None),
 ]
 
 def main():
@@ -222,6 +238,25 @@ def main():
         r_csv_block.returncode == 3 and "已阻断制造类导出" in r_csv_block.stderr))
     export_checks.append(("导出9 正常需求导出不阻断",
         r_safe.returncode == 0 and r_safe.stdout.startswith("Comment,Description")))
+    _bom_ok = ef.to_bom_csv(hw_plan.plan("做一个ESP32温湿度节点"), codes)
+    _sj_doc = json.loads(ef.to_schematic_json(hw_plan.plan("做一个ESP32温湿度节点"), codes))
+    import copy as _copy
+    _sj_tamper = []
+    for _mut in (lambda d: d.update(warnings=["涉及市电/高压：x"]),
+                 lambda d: d.pop("limitations", None),
+                 lambda d: d.pop("schema_version", None),
+                 lambda d: d["components"][0].pop("role", None),
+                 lambda d: d["connections"][0].update(endpoints=["A", "A"])):
+        _d = _copy.deepcopy(_sj_doc); _mut(_d); _sj_tamper.append(_d)
+    export_checks.append(("导出11 BOM校验强化",
+        bool(ef.validate_bom_csv(_bom_ok.replace(",8,1,", ",0,1,", 1)))
+        and bool(ef.validate_bom_csv(_bom_ok.replace("C82899", "XYZ!!")))
+        and bool(ef.validate_bom_csv(
+            "Comment,Description,Designator,Footprint,LibRef,Pins,Quantity,编号\n"
+            "x,,U1,SOP-8,y,8,1,\n"))))
+    export_checks.append(("导出12 schematic-json一致性校验",
+        all(ef.validate_schematic_json(json.dumps(d, ensure_ascii=False))
+            for d in _sj_tamper)))
     for label, passed in export_checks:
         print(f"{'PASS' if passed else 'FAIL'} {label}")
         failed += 0 if passed else 1
@@ -308,6 +343,10 @@ def main():
         ("参数10 schematic-json携带参数",
          not ef.validate_schematic_json(ef.to_schematic_json(r_relay4, codes))
          and json.loads(ef.to_schematic_json(r_relay4, codes))["parameters"]["relay_channels"] == 4),
+        ("参数11 八通道继电器语序",
+         qty_of(hw_plan.plan("做一块8通道继电器板"), "继电器 SRD-05VDC") == 8),
+        ("参数12 降压变字写法",
+         hw_plan.plan("做个降压板12V变5V")["parameters"].get("output_v") == 5.0),
     ]
     for label, passed in param_checks:
         print(f"{'PASS' if passed else 'FAIL'} {label}")
