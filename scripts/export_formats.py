@@ -98,8 +98,10 @@ def to_schematic_json(r: dict, lcsc_codes: dict | None = None) -> str:
         "title": r["title"], "requirement": r["requirement"],
         "components": components,
         "nets": [],
-        "net_status": "未生成：规划层无引脚级连接数据。须在嘉立创EDA专业版桌面客户端"
-                      "（或经嘉立创EDA CLI Skill）按 schematic_notes 连线后跑 ERC，"
+        "connections": r.get("connections", []),
+        "net_status": "未生成引脚级网表：connections 为描述性连接关系（网络名+器件/引脚名端点+备注），"
+                      "供落图逐条核对；须在嘉立创EDA专业版桌面客户端（或经嘉立创EDA CLI Skill）"
+                      "回读库符号引脚后按 connections 与 schematic_notes 连线并跑 ERC，"
                       "禁止据本文件直接打板。",
         "power_tree": r["power_tree"],
         "schematic_notes": r["schematic_notes"],
@@ -214,6 +216,12 @@ def validate_schematic_json(text: str) -> list:
             errors.append(f"component缺name/footprint: {c}")
     if doc.get("nets") != [] or "未生成" not in doc.get("net_status", ""):
         errors.append("nets/net_status未如实标注未生成")
+    conns = doc.get("connections", [])
+    if not isinstance(conns, list) or any(
+            not isinstance(c, dict) or not c.get("net")
+            or not isinstance(c.get("endpoints"), list) or len(c["endpoints"]) < 2
+            for c in conns):
+        errors.append("connections结构非法（须为含net与≥2端点的列表）")
     if not doc.get("import_steps"):
         errors.append("缺import_steps")
     return errors

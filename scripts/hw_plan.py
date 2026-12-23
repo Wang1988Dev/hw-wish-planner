@@ -187,7 +187,95 @@ TEMPLATES = [
                 "开关频率由FREQ电阻设定（100kHz-1.5MHz，RFREQ(kΩ)≈180000/f(kHz)^1.1）：取200kΩ≈500kHz；此时12V→5V、L=15uH纹波ΔIL=(12-5)×(5/12)/(15uH×500kHz)≈0.39A，电感峰值电流=负载+0.2A，饱和电流须留余量；高输入低输出时最小导通时间100ns限制最高频率",
                 "续流二极管平均电流≈Iout×(1-D)：5V/2A输出时约1.17A，SS34(3A)可用但SMA封装发热明显，满载3A时约1.75A建议SS54/SMB封装或改同步降压；整机效率随输入/负载变化，满载须实测温升与纹波，不预设90%"],
   layout=["输入电容-芯片-电感-输出电容构成的功率环路面积最小","反馈走线远离电感与SW节点，单点接地","SW节点铜皮够用即可，过大增加EMI"]),
+ dict(pattern=r"stm32|最小系统|单片机开发板|单片机最小", title="STM32最小系统板", supply_v=5.0, max_input_v=6.0, priority=85,
+  keys=["typec","fuse","ams1117","stm32","crystal","button","header","resistor","capacitor","led"],
+  power_tree=["Type-C 5V（CC1/CC2各经5.1kΩ下拉到GND）→ 自恢复保险丝 → AMS1117-3.3 → STM32 VDD/VDDA（供电2.0-3.6V）","SWD排针引出3V3/GND/SWDIO(PA13)/SWCLK(PA14)/NRST；GPIO排针引出常用引脚，5V容忍脚以数据手册引脚表为准"],
+  notes=["HSE 8MHz晶振接OSC_IN/OSC_OUT，负载电容按晶振CL选12-22pF并靠近芯片；不用外部晶振时可改内部HSI但USB等外设精度受限","NRST经10kΩ上拉+100nF接地+复位按键；BOOT0经10kΩ下拉（跳线可拉高进串口下载），BOOT1(PB2)下拉，BOOT0=0从Flash启动","每个VDD脚就近100nF去耦，VDDA经磁珠/0Ω与3V3相连并加1uF+100nF；PC13 LED限流后指示，PC13驱动能力弱仅作指示"],
+  calcs=lambda:["AMS1117压差约1.7V，主控典型电流约40mA时LDO功耗≈1.7×0.04≈0.07W，外接负载电流另计并核算温升",
+                "晶振负载电容 CL=(C1×C2)/(C1+C2)+Cstray：CL=20pF、Cstray约5pF时C1=C2≈30pF为理论值，实际按晶振手册推荐值（常见12-22pF）选并预留调试",
+                "BOOT模式：BOOT0=0从主Flash启动；BOOT0=1、BOOT1=0从系统存储器（串口下载）；BOOT0=1、BOOT1=1从内置SRAM"],
+  layout=["晶振紧贴OSC引脚，下方不走高速线，负载电容地就近回主地","去耦电容贴近每个VDD脚，电源走线先电容后芯片","SWD与Type-C靠板边，丝印标清引脚名防接反"]),
 ]
+
+# 连接关系（落图核对用）：描述性端点（器件+引脚名/功能），供 Agent/CLI Skill
+# 在嘉立创EDA中连线时逐条核对；不是引脚级网表，落图时仍须回读库符号引脚核对。
+CONNECTIONS = {
+ "555呼吸灯板": [
+  ("VBUS_5V", ["Type-C VBUS", "TP4056 VCC", "TP4056 CE"], "CC1/CC2各经5.1kΩ下拉到GND"),
+  ("VBAT", ["TP4056 BAT", "锂电池正极", "DW01 VCC(经470Ω)", "负载正极"], "TP4056无过放保护，靠DW01+8205A"),
+  ("BAT_NEG", ["锂电池负极", "8205A S1", "DW01 GND"], "电芯负极侧"),
+  ("GND", ["Type-C GND/屏蔽", "TP4056 GND", "8205A S2", "ICM7555 GND", "AO3400源极"], "系统地（P-侧）"),
+  ("PROG", ["TP4056 PROG", "1.2kΩ电阻到GND"], "设定充电电流约0.92A"),
+  ("TIMING", ["ICM7555 2脚/6脚", "定时电容到GND", "47kΩ到7脚"], "7脚经10kΩ到VBAT"),
+  ("OUT", ["ICM7555 3脚", "100Ω栅极电阻", "AO3400栅极"], "栅极另经10kΩ下拉到GND"),
+  ("LED", ["VBAT", "限流电阻180Ω", "LED阳极", "LED阴极", "AO3400漏极"], "方波亮/灭闪烁，非渐变呼吸"),
+ ],
+ "USB转TTL串口小板": [
+  ("VBUS", ["Type-C VBUS", "自恢复保险丝", "ESD VBUS脚"], "CC1/CC2各经5.1kΩ下拉到GND"),
+  ("5V", ["保险丝输出", "CH340C VCC", "排针5V", "去耦电容到GND"], "5V模式TXD为5V电平"),
+  ("USB_DP", ["Type-C DP1/DP2", "CH340C UD+", "ESD IO"], "正反插并接"),
+  ("USB_DN", ["Type-C DN1/DN2", "CH340C UD-", "ESD IO"], "内置上拉，无串联电阻"),
+  ("V3", ["CH340C V3", "0.1uF电容到GND"], "5V供电模式接法；3.3V模式改为V3与VCC相连"),
+  ("TXD/RXD", ["CH340C TXD/RXD", "排针TXD/RXD"], "与目标板交叉连接"),
+  ("DTR/RTS", ["CH340C DTR#/RTS#", "排针"], "自动下载控制，目标板侧需复位/BOOT电路"),
+  ("GND", ["Type-C GND/屏蔽", "CH340C GND", "排针GND"], "NC空脚悬空"),
+ ],
+ "ESP32温湿度联网节点": [
+  ("5V", ["Type-C VBUS", "AMS1117输入", "输入电容到GND"], "CC1/CC2各经5.1kΩ下拉到GND"),
+  ("3V3", ["AMS1117输出", "ESP32 3V3", "SHT30 VDD", "I2C上拉电阻"], "模组旁470uF+100nF储能去耦"),
+  ("I2C_SCL/SDA", ["ESP32 GPIO22/21", "SHT30 SCL/SDA"], "各经4.7kΩ上拉到3V3；SHT30 ADDR接地=0x44"),
+  ("EN/BOOT", ["ESP32 EN(上拉+RC)", "复位按键", "GPIO0(BOOT按键)"], "strapping脚上电电平按模组手册"),
+  ("GND", ["Type-C GND", "AMS1117 GND", "ESP32 GND", "SHT30 VSS/R脚"], "天线净空区禁铺铜走线"),
+ ],
+ "直流电机驱动板": [
+  ("VM", ["电池/适配器正极", "DRV8833 VM", "AMS1117输入", "VM电解+陶瓷电容到GND"], "VM 2.7-10.8V，不可接12V系统"),
+  ("3V3", ["AMS1117输出", "STM32 VDD/VDDA"], "每VDD脚就近100nF去耦"),
+  ("MOTOR_A/B", ["DRV8833 AOUT1/AOUT2", "电机接口1", "BOUT1/BOUT2", "电机接口2"], "大电流走线≥1mm"),
+  ("CTRL", ["STM32 GPIO", "DRV8833 xIN1/xIN2", "nSLEEP"], "一路PWM调速；nFAULT上拉后接GPIO"),
+  ("VCP/VINT", ["DRV8833 VCP经10nF接VM", "VINT经2.2uF接地"], "VCP不是接地；VINT不外接负载"),
+  ("ISEN", ["DRV8833 AISEN/BISEN", "检测电阻到GND"], "不用限流时直接接地"),
+  ("GND", ["电池负极", "DRV8833 GND/散热焊盘", "STM32 GND"], "散热焊盘铺铜+过孔"),
+ ],
+ "继电器隔离控制板": [
+  ("CTRL_IN", ["控制端信号", "限流电阻430Ω", "EL817原边阳极"], "原边阴极接控制端地"),
+  ("GATE", ["EL817集电极接负载端5V", "发射极", "AO3400栅极", "10kΩ下拉到负载端地"], "射极跟随同相驱动"),
+  ("COIL", ["负载端5V", "继电器线圈", "AO3400漏极", "SS14并联线圈"], "SS14阴极接5V侧续流"),
+  ("CONTACT", ["继电器触点COM/NO", "接线端子", "被控负载"], "与低压区开槽隔离，爬电距离按负载电压"),
+  ("GND_LOAD", ["负载端地", "AO3400源极", "LED指示支路"], "控制端地与负载端地隔离不共地"),
+ ],
+ "RS485通信小板": [
+  ("5V/3V3", ["5V输入", "AMS1117输入", "3V3输出", "STM32 VDD", "SP3485 VCC"], "SP3485供电3.3V±5%"),
+  ("UART", ["STM32 TX/RX", "SP3485 DI/RO"], "DE//RE并接由GPIO控制方向"),
+  ("RS485_A", ["SP3485 A", "端子A", "330Ω上拉到3V3", "TVS"], "偏置定空闲态"),
+  ("RS485_B", ["SP3485 B", "端子B", "330Ω下拉到GND", "TVS"], "A/B间预留120Ω终端跳线"),
+  ("GND", ["端子GND", "SP3485 GND", "STM32 GND"], "长距离/异地总线评估隔离"),
+ ],
+ "LoRa远距离传感节点": [
+  ("5V/3V3", ["Type-C VBUS", "AMS1117输入", "3V3输出", "STM32 VDD", "Ra-02 VCC", "SHT30 VDD"], "CC下拉5.1kΩ；3V3在模组旁储能"),
+  ("SPI", ["STM32 SPI(SCK/MISO/MOSI/CS)", "Ra-02 SPI"], "DIO0接主控EXTI，RESET接GPIO"),
+  ("I2C", ["STM32 I2C", "SHT30 SCL/SDA"], "4.7kΩ上拉；ADDR接地=0x44"),
+  ("ANT", ["Ra-02 IPEX座", "433MHz天线"], "禁止无天线发射"),
+  ("GND", ["Type-C GND", "STM32/Ra-02/SHT30 GND"], "天线净空不铺铜"),
+ ],
+ "DC-DC降压电源模块": [
+  ("VIN", ["输入端子正极", "保险丝", "MP1584 VIN", "输入电容到GND"], "输入4.5-28V，极限30V"),
+  ("SW", ["MP1584 SW", "SS34阴极", "功率电感一端", "BST电容100nF另一端"], "BST经100nF接SW不是接地"),
+  ("VOUT", ["电感另一端", "输出端子正极", "输出电容到GND", "反馈分压R1", "LED指示支路"], "Vout=0.8×(1+R1/R2)"),
+  ("FB", ["反馈分压R1/R2节点", "MP1584 FB"], "R2下端接地；走线远离SW/电感"),
+  ("COMP/FREQ", ["MP1584 COMP经100kΩ+150pF串联接地", "FREQ经200kΩ接地"], "5V输出手册参考补偿"),
+  ("EN", ["MP1584 EN", "悬空默认开启或分压使能网络"], "EN极限6V，输入>6V不可直连VIN"),
+  ("GND", ["输入/输出端子负极", "SS34阳极", "MP1584 GND/散热焊盘"], "功率环路面积最小"),
+ ],
+ "STM32最小系统板": [
+  ("5V/3V3", ["Type-C VBUS", "保险丝", "AMS1117输入", "3V3输出", "STM32 VDD/VDDA", "排针3V3"], "CC1/CC2各经5.1kΩ下拉到GND"),
+  ("HSE", ["STM32 OSC_IN/OSC_OUT", "8MHz晶振", "负载电容各到GND"], "负载电容按晶振CL选12-22pF"),
+  ("NRST", ["STM32 NRST", "10kΩ上拉到3V3", "100nF到GND", "复位按键到GND"], "RC延时防误复位"),
+  ("BOOT", ["STM32 BOOT0经10kΩ下拉到GND(可跳线拉高)", "BOOT1(PB2)下拉"], "BOOT0=0从Flash启动"),
+  ("SWD", ["STM32 PA13/SWDIO", "PA14/SWCLK", "排针SWD"], "另引出3V3/GND/NRST"),
+  ("GND", ["Type-C GND", "STM32 VSS/VSSA", "AMS1117 GND", "排针GND"], "每VDD脚就近100nF去耦"),
+ ],
+}
+
 
 CLARIFY = ["供电方式？（Type-C 5V / 锂电池 / 12V适配器 / 其他）",
            "主控或核心功能？（无主控纯电路 / ESP32 / STM32 / 其他）",
@@ -306,7 +394,7 @@ def _template_matches(tpl: dict, text: str) -> bool:
         return True
     return False
 
-def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
+def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int = 1) -> dict:
     """fetcher(source)->dict 仅供离线测试注入；默认用 fetch_online_price 真实请求。"""
     warnings, questions = [], []
     # 全角数字/字母归一（２４Ｖ -> 24V，只动字母数字不动中文标点）；
@@ -326,6 +414,10 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
     if any(t["title"].startswith("LoRa") for t in matched):
         matched = [t for t in matched if not (t["title"].startswith("ESP32")
                    and not re.search(r"esp32|物联网|iot", match_text, re.I))]
+    # STM32最小系统仅因提及主控型号命中、且已有具体功能模板时不算多功能冲突
+    if len(matched) > 1:
+        matched = [t for t in matched if not (t["title"].startswith("STM32")
+                   and not re.search(r"最小系统|开发板", match_text, re.I))]
     tpl = matched[0] if matched else None
     if len(matched) > 1:
         others = "、".join(t["title"] for t in matched[1:])
@@ -449,7 +541,15 @@ def plan(requirement: str, online_price: bool = False, fetcher=None) -> dict:
         online["bom_total_mixed_cny"] = round(mixed, 2)
         online["note"] = (f"在线核价 {online['ok_count']} 件成功、{online['fallback_count']} 件回退估算；"
                           "混合总价=已核价器件公开页价+其余器件估算中值，非整单报价")
-    return {"requirement": req, "title": title,
+    if not isinstance(boards, int) or isinstance(boards, bool) or not 1 <= boards <= 10000:
+        raise ValueError("boards 须为 1-10000 的整数（打样/批量块数）")
+    connections = [{"net": n, "endpoints": e, "note": note}
+                   for n, e, note in CONNECTIONS.get(title, [])]
+    return {"requirement": req, "title": title, "boards": boards,
+            "bom_total_boards_cny_estimate": round(total * boards, 2),
+            "bom_total_boards_range_cny": [round(total_lo * boards, 2),
+                                            round(total_hi * boards, 2)],
+            "connections": connections,
             "parts": part_dicts, "online_price": online,
             "bom_total_cny_estimate": total, "bom_total_range_cny": [total_lo, total_hi],
             "estimated_current_ma": est_ma,
@@ -488,7 +588,11 @@ def to_markdown(r: dict) -> str:
     for p in r["parts"]:
         lines.append(f"| {p['ref']} | {p['name']} | {p['spec']} | {p['package']} | {p['qty']} | {p['price_low']:.2f}-{p['price_high']:.2f} | {p['subtotal_cny']:.2f} | {p['alt']} | {p['role']} |")
     lo, hi = r["bom_total_range_cny"]
-    lines += ["", f"**BOM 总成本估算：{r['bom_total_cny_estimate']:.2f} 元（区间 {lo:.2f}-{hi:.2f} 元，不含PCB打样与运费，非实时报价）**",
+    lines += ["", f"**BOM 总成本估算：{r['bom_total_cny_estimate']:.2f} 元/块（区间 {lo:.2f}-{hi:.2f} 元，不含PCB打样与运费，非实时报价）**"]
+    if r.get("boards", 1) > 1:
+        blo, bhi = r["bom_total_boards_range_cny"]
+        lines += [f"**{r['boards']} 块 BOM 合计估算：{r['bom_total_boards_cny_estimate']:.2f} 元（区间 {blo:.2f}-{bhi:.2f} 元；未计阶梯价/损耗/备件，下单前按实际采购量核价）**"]
+    lines += [
               f"整板典型工作电流估算：约 {r['estimated_current_ma']:.0f} mA（含板载器件与典型负载，不含堵转/发射峰值）"]
     op = r.get("online_price") or {}
     if op.get("attempted"):
@@ -502,6 +606,11 @@ def to_markdown(r: dict) -> str:
                 lines.append(f"| {p['name']} | {p['online_model']} / {p['online_lcsc_code']} | {price} | {p['online_price_status']} | {p['online_price_url']} |")
         lines += ["", f"**混合总价：{op['bom_total_mixed_cny']:.2f} 元（已核价器件用公开页价，其余仍为估算中值；不含运费/阶梯价，非整单报价）**"]
     lines += ["", "## 原理图设计说明", ""] + [f"- {n}" for n in r["schematic_notes"]]
+    if r.get("connections"):
+        lines += ["", "## 连接关系（落图逐条核对，描述性端点非引脚级网表）", "",
+                  "| 网络 | 端点 | 备注 |", "|---|---|---|"]
+        lines += [f"| {c['net']} | {' ↔ '.join(c['endpoints'])} | {c['note']} |"
+                  for c in r["connections"]]
     if r["key_calculations"]:
         lines += ["", "## 关键计算", ""] + [f"- {c}" for c in r["key_calculations"]]
     lines += ["", "## PCB布局要点", ""] + [f"- {x}" for x in r["pcb_layout_notes"]]
@@ -534,21 +643,25 @@ def main(argv=None):
                          "schematic-json=交接用原理图JSON(nets为空待落图)")
     ap.add_argument("--online-price", action="store_true",
                     help="可选在线核价：低频单次读立创商城公开商品页价（关键器件），失败回退估算")
+    ap.add_argument("--boards", type=int, default=1,
+                    help="打样/批量块数（1-10000），BOM 合计按块数缩放（未计阶梯价/损耗）")
     ap.add_argument("-o","--output", help="输出文件路径，缺省打印到标准输出")
     ap.add_argument("--acknowledge-safety-warnings", action="store_true",
                     help="确认已阅读高危安全警告，允许制造类导出（bom-csv/netlist/schematic-json）；"
                          "导出仍内嵌警告，写文件时旁置 .SAFETY-WARNING.txt 醒目警告文件")
     a = ap.parse_args(argv)
+    if not 1 <= a.boards <= 10000:
+        ap.error("--boards 须为 1-10000 的整数")
     if a.format in ("bom-csv", "netlist", "schematic-json", "csv") \
             and not a.acknowledge_safety_warnings:
-        pre = plan(a.requirement)  # 先离线过安全门禁，阻断时不做在线核价请求
+        pre = plan(a.requirement, boards=a.boards)  # 先离线过安全门禁，阻断时不做在线核价请求
         if pre["safety_gate"]["level"] == "blocked":
             print(safety_warning_text(pre), file=sys.stderr)
             print("已阻断制造类导出：先处理高危警告；如确需导出，加 "
                   "--acknowledge-safety-warnings 显式确认（警告仍内嵌并旁置警告文件）。",
                   file=sys.stderr)
             return 3
-    r = plan(a.requirement, online_price=a.online_price)
+    r = plan(a.requirement, online_price=a.online_price, boards=a.boards)
     gate = r["safety_gate"]
     manufacturing = a.format in ("bom-csv", "netlist", "schematic-json", "csv")  # csv亦为BOM类导出
     if manufacturing and gate["level"] == "blocked" and not a.acknowledge_safety_warnings:

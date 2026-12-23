@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""8个模板案例 + 3个异常案例 + 边界案例。运行：python3 tests/run_tests.py"""
+"""9个模板案例 + 3个异常案例 + 边界案例。运行：python3 tests/run_tests.py"""
 import json, subprocess, sys, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # (名称, 需求, 预期标题, 必含器件, 必含警告关键词或None, 须有追问)
@@ -15,6 +15,7 @@ CASES = [
   ("案例9 异常-市电", "做一块220V市电供电的板子", "通用小板（需求未匹配模板）", [], "高压", True),
   ("案例10 异常-电压不匹配", "做一个ESP32节点，用24V供电", "ESP32温湿度联网节点", ["ESP32-WROOM-32"], "电压不匹配", False),
   ("案例11 异常-需求含糊", "做块板", "通用小板（需求未匹配模板）", [], "过于简略", True),
+  ("案例12 STM32最小系统", "做一块STM32最小系统板，Type-C供电，带SWD下载口", "STM32最小系统板", ["STM32F103C8T6","AMS1117-3.3","晶振"], None, False),
 ]
 
 # (名称, 需求, 预期标题, 必含警告关键词或None, 禁含警告关键词或None)
@@ -76,6 +77,7 @@ BOUNDARY = [
   ("边界55 改述-Modbus现场", "工业现场Modbus通信，RS485接口小板", "RS485通信小板", None, None),
   ("边界56 改述-农田LoRa", "农田里几公里外传温湿度，LoRa低功耗节点", "LoRa远距离传感节点", None, None),
   ("边界57 改述-车载降压", "车载12V降到5V给手机充电的电源模块", "DC-DC降压电源模块", None, None),
+  ("边界58 STM32主控不误报多模板", "做一块双路直流电机驱动板，STM32主控，7.4V锂电池供电", "直流电机驱动板", None, "多个模板"),
 ]
 
 def main():
@@ -236,7 +238,41 @@ def main():
     for label, passed in ds_checks:
         print(f"{'PASS' if passed else 'FAIL'} {label}")
         failed += 0 if passed else 1
-    total = len(CASES) + len(BOUNDARY) + 1 + len(online_checks) + len(export_checks) + len(ds_checks)
+    # 连接关系 + 块数缩放（落图核对与批量估算）
+    feat_checks = []
+    all_tpl_reqs = ["做一块锂电池供电的555呼吸灯板，要能Type-C充电",
+        "做一块CH340C的USB转TTL串口小板", "做一个ESP32温湿度传感器联网节点",
+        "做一块双路直流电机驱动板，7.4V锂电池供电", "做一块继电器隔离控制板，控制家里电灯开关",
+        "做一块RS485通信小板，Modbus从站", "做一个LoRa远距离温湿度传感节点，433MHz",
+        "做一个12V转5V的DC-DC降压电源模块，输出2A", "做一块STM32最小系统板，Type-C供电"]
+    feat_checks.append(("功能1 九模板均有连接关系",
+        all(len(hw_plan.plan(r)["connections"]) >= 5 for r in all_tpl_reqs)
+        and all(c["net"] and len(c["endpoints"]) >= 2
+                for r in all_tpl_reqs for c in hw_plan.plan(r)["connections"])))
+    r5 = hw_plan.plan(all_tpl_reqs[0], boards=5)
+    feat_checks.append(("功能2 块数缩放算术",
+        r5["boards"] == 5
+        and abs(r5["bom_total_boards_cny_estimate"] - round(r5["bom_total_cny_estimate"] * 5, 2)) < 0.01
+        and "5 块 BOM 合计" in hw_plan.to_markdown(r5)
+        and "连接关系" in hw_plan.to_markdown(r5)))
+    try:
+        hw_plan.plan(all_tpl_reqs[0], boards=0); boards_raises = False
+    except ValueError:
+        boards_raises = True
+    r_cli_bad = subprocess.run([sys.executable, str(ROOT/"scripts/hw_plan.py"),
+                                all_tpl_reqs[0], "--boards", "0"],
+                               capture_output=True, text=True)
+    feat_checks.append(("功能3 非法块数拒绝", boards_raises and r_cli_bad.returncode != 0))
+    sj = ef.to_schematic_json(hw_plan.plan(all_tpl_reqs[8]), codes)
+    feat_checks.append(("功能4 schematic-json含连接关系且校验通过",
+        not ef.validate_schematic_json(sj)
+        and len(json.loads(sj)["connections"]) >= 5
+        and bool(ef.validate_schematic_json(sj.replace('"endpoints": [', '"endpoints": ["x",', 1)
+                 .replace('"net": "5V/3V3"', '"net": ""', 1)))))
+    for label, passed in feat_checks:
+        print(f"{'PASS' if passed else 'FAIL'} {label}")
+        failed += 0 if passed else 1
+    total = len(CASES) + len(BOUNDARY) + 1 + len(online_checks) + len(export_checks) + len(ds_checks) + len(feat_checks)
     print(f"\n结果：{total-failed}/{total} 通过")
     return 1 if failed else 0
 if __name__ == "__main__":

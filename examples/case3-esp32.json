@@ -1,6 +1,60 @@
 {
   "requirement": "做一个ESP32温湿度传感器联网节点，Type-C供电",
   "title": "ESP32温湿度联网节点",
+  "boards": 1,
+  "bom_total_boards_cny_estimate": 22.06,
+  "bom_total_boards_range_cny": [
+    17.02,
+    27.03
+  ],
+  "connections": [
+    {
+      "net": "5V",
+      "endpoints": [
+        "Type-C VBUS",
+        "AMS1117输入",
+        "输入电容到GND"
+      ],
+      "note": "CC1/CC2各经5.1kΩ下拉到GND"
+    },
+    {
+      "net": "3V3",
+      "endpoints": [
+        "AMS1117输出",
+        "ESP32 3V3",
+        "SHT30 VDD",
+        "I2C上拉电阻"
+      ],
+      "note": "模组旁470uF+100nF储能去耦"
+    },
+    {
+      "net": "I2C_SCL/SDA",
+      "endpoints": [
+        "ESP32 GPIO22/21",
+        "SHT30 SCL/SDA"
+      ],
+      "note": "各经4.7kΩ上拉到3V3；SHT30 ADDR接地=0x44"
+    },
+    {
+      "net": "EN/BOOT",
+      "endpoints": [
+        "ESP32 EN(上拉+RC)",
+        "复位按键",
+        "GPIO0(BOOT按键)"
+      ],
+      "note": "strapping脚上电电平按模组手册"
+    },
+    {
+      "net": "GND",
+      "endpoints": [
+        "Type-C GND",
+        "AMS1117 GND",
+        "ESP32 GND",
+        "SHT30 VSS/R脚"
+      ],
+      "note": "天线净空区禁铺铜走线"
+    }
+  ],
   "parts": [
     {
       "ref": "J1",
