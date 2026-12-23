@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""9个模板案例 + 3个异常案例 + 边界案例。运行：python3 tests/run_tests.py"""
+"""9个模板案例 + 3个异常案例 + 边界/参数化案例。运行：python3 tests/run_tests.py"""
 import json, subprocess, sys, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # (名称, 需求, 预期标题, 必含器件, 必含警告关键词或None, 须有追问)
@@ -272,7 +272,47 @@ def main():
     for label, passed in feat_checks:
         print(f"{'PASS' if passed else 'FAIL'} {label}")
         failed += 0 if passed else 1
-    total = len(CASES) + len(BOUNDARY) + 1 + len(online_checks) + len(export_checks) + len(ds_checks) + len(feat_checks)
+    # 参数化定制：需求写明的参数必须落实到数量/计算/BOM，不得静默套模板默认值
+    def qty_of(r, name):
+        return next((x["qty"] for x in r["parts"] if x["name"] == name), 0)
+    r_dcdc33 = hw_plan.plan("做一块12V转3.3V降压模块，输出2A")
+    r_dcdc12 = hw_plan.plan("做一块24V转12V降压模块，输出1A")
+    r_relay4 = hw_plan.plan("做一块四路继电器控制板")
+    r_relay1 = hw_plan.plan("做一块继电器隔离控制板")
+    r_motor4 = hw_plan.plan("做一块四路直流电机驱动板，7.4V锂电池供电")
+    r_rs2 = hw_plan.plan("做一块双路RS485通信小板，Modbus从站")
+    r_led = hw_plan.plan("做一块555呼吸灯，带10个LED，锂电池Type-C充电，充电电流500mA")
+    r_acc = hw_plan.plan("做一个ESP32温湿度节点，带OLED显示屏和蜂鸣器")
+    r_noacc = hw_plan.plan("做一个ESP32温湿度节点，不要OLED")
+    r_chg_over = hw_plan.plan("做一块555呼吸灯，锂电池Type-C充电，充电电流2A")
+    param_checks = [
+        ("参数1 DC-DC 3.3V反馈配对", r_dcdc33["parameters"].get("output_v") == 3.3
+         and any("3.31V" in a for a in r_dcdc33["adaptations"])
+         and "参数化定制" in hw_plan.to_markdown(r_dcdc33)),
+        ("参数2 DC-DC 24转12偏差小", any("11.88V" in a for a in r_dcdc12["adaptations"])),
+        ("参数3 四路继电器缩放", qty_of(r_relay4, "继电器 SRD-05VDC") == 4
+         and qty_of(r_relay4, "EL817") == 4
+         and r_relay4["bom_total_cny_estimate"] > r_relay1["bom_total_cny_estimate"]),
+        ("参数4 四路电机双芯片", qty_of(r_motor4, "DRV8833") == 2
+         and qty_of(r_motor4, "直流减速电机接口") == 4),
+        ("参数5 双路RS485缩放", qty_of(r_rs2, "SP3485") == 2 and qty_of(r_rs2, "接线端子") == 2),
+        ("参数6 LED数与充电电流", qty_of(r_led, "LED") == 10
+         and any("2.2k" in a for a in r_led["adaptations"])),
+        ("参数7 OLED蜂鸣器入BOM", qty_of(r_acc, "OLED显示屏 SSD1306") == 1
+         and qty_of(r_acc, "有源蜂鸣器") == 1
+         and any(c["net"] == "I2C_OLED" for c in r_acc["connections"])),
+        ("参数8 否定配件不加", qty_of(r_noacc, "OLED显示屏 SSD1306") == 0
+         and not r_noacc["parameters"].get("oled")),
+        ("参数9 充电超限阻断", r_chg_over["safety_gate"]["level"] == "blocked"
+         and any("电流超限" in w for w in r_chg_over["warnings"])),
+        ("参数10 schematic-json携带参数",
+         not ef.validate_schematic_json(ef.to_schematic_json(r_relay4, codes))
+         and json.loads(ef.to_schematic_json(r_relay4, codes))["parameters"]["relay_channels"] == 4),
+    ]
+    for label, passed in param_checks:
+        print(f"{'PASS' if passed else 'FAIL'} {label}")
+        failed += 0 if passed else 1
+    total = len(CASES) + len(BOUNDARY) + 1 + len(online_checks) + len(export_checks) + len(ds_checks) + len(feat_checks) + len(param_checks)
     print(f"\n结果：{total-failed}/{total} 通过")
     return 1 if failed else 0
 if __name__ == "__main__":

@@ -56,6 +56,8 @@ CATALOG = {
  "tvs": P("D2","ESD/TVS二极管","USB口防护","SOD-323",1,0.15,0.30,"USBLC6-2","静电防护","",0),
  "crystal": P("Y1","晶振","8MHz ±20ppm","SMD 3225",1,0.30,0.55,"有源晶振","主控时钟","",0),
  "antenna": P("ANT1","433MHz天线","IPEX转接线+SMA/胶棒天线(Ra-02为IPEX座)","外置",1,1.00,2.00,"IPEX转弹簧天线","LoRa天线","",0),
+ "oled": P("OLED1","OLED显示屏 SSD1306","0.96寸 128x64 I2C","模块/排针",1,8.0,13.0,"SH1106(驱动不同,注意兼容)","本地显示","3.3V",15),
+ "buzzer": P("BZ1","有源蜂鸣器","3.3V/5V 直流有源(通电即响)","插件",1,0.80,1.60,"无源蜂鸣器(须PWM驱动)","声音提示","3.3V",30),
 }
 
 # 在线核价映射（人工核对过的立创商城公开商品页，2026-12-22）。
@@ -394,6 +396,55 @@ def _template_matches(tpl: dict, text: str) -> bool:
         return True
     return False
 
+_E24_BASE = [1.0,1.1,1.2,1.3,1.5,1.6,1.8,2.0,2.2,2.4,2.7,3.0,
+             3.3,3.6,3.9,4.3,4.7,5.1,5.6,6.2,6.8,7.5,8.2,9.1]
+def _nearest_e24(value: float) -> float:
+    """就近取 E24 标称阻值（与目标的相对误差最小）。"""
+    cands = [b * 10**k for k in range(-2, 8) for b in _E24_BASE]
+    return min(cands, key=lambda c: abs(c - value) / value)
+
+def _count_before(req: str, suffix: str):
+    """解析「四路/双路/单路/10个LED/十个LED」类数量，未指定返回 None。"""
+    m = re.search(r"(单|双|两|\d+|[零一二两三四五六七八九十]+)\s*" + suffix, req, re.I)
+    if not m:
+        return None
+    token = m.group(1)
+    if token == "单":
+        return 1
+    if token in ("双", "两"):
+        return 2
+    if token.isdigit():
+        return int(token)
+    return _parse_cn_number(token)
+
+def _feedback_pair(vout: float):
+    """反馈分压 E24 配对搜索：R1/R2 都取标称值、R2 在 3.3k-22k 内，
+    以输出偏差最小为准（只固定 R2=10k 时 12V 输出偏差可达 6.7%）。"""
+    best = None
+    for r2 in [b * 10**k for k in (3, 4) for b in _E24_BASE if 3300 <= b * 10**k <= 22000]:
+        for r1 in [b * 10**k for k in (3, 4, 5) for b in _E24_BASE]:
+            actual = 0.8 * (1 + r1 / r2)
+            err = abs(actual - vout) / vout + 0.0005 * abs(r2 - 10000) / 10000
+            if best is None or err < best[0]:
+                best = (err, r1, r2, actual)
+    return best[1], best[2], best[3]
+
+def _count_any(req: str, suffix: str, after_prefix: str, unit: str):
+    """数量两种语序都认：「四路继电器」与「继电器4路」。"""
+    n = _count_before(req, suffix)
+    if n:
+        return n
+    m = re.search(after_prefix + r"\s*(单|双|两|\d+|[零一二两三四五六七八九十]+)\s*" + unit, req, re.I)
+    if not m:
+        return None
+    token = m.group(1)
+    return 1 if token == "单" else 2 if token in ("双", "两") else \
+        int(token) if token.isdigit() else _parse_cn_number(token)
+
+def _mentioned(req: str, pattern: str) -> bool:
+    """配件提及判定（带紧邻否定过滤：「不要OLED」不加屏）。"""
+    return _template_matches({"pattern": pattern}, req)
+
 def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int = 1) -> dict:
     """fetcher(source)->dict 仅供离线测试注入；默认用 fetch_online_price 真实请求。"""
     warnings, questions = [], []
@@ -431,6 +482,151 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
         notes = ["未匹配到内置模板：以下仅通用占位，不可直接打板"]
         power_tree, layout, calcs = ["待需求明确后规划"], ["待需求明确后规划"], []
         questions = CLARIFY
+    # 参数化定制：需求里明确写了的参数（电压变换/通道数/LED数/充电电流/配件）
+    # 必须落实到选型数量、计算与 BOM，禁止静默套用模板默认值。
+    parts = [dc_replace(p) for p in parts]
+    notes, power_tree, layout, calcs = list(notes), list(power_tree), list(layout), list(calcs)
+    parameters, adaptations, extra_connections = {}, [], []
+    def _part(name):
+        return next((p for p in parts if p.name == name), None)
+    def _scale(name, qty):
+        p = _part(name)
+        if p:
+            p.qty = qty
+    if tpl and title.startswith("DC-DC"):
+        pair = re.search(r"(\d+(?:\.\d+)?)\s*[vV伏]?\s*(?:转|降到|降至|→|->)\s*"
+                         r"(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
+        if not pair:
+            vin_m = re.search(r"输入\s*(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
+            vout_m = re.search(r"输出\s*(\d+(?:\.\d+)?)\s*[vV伏]", req_num)
+            if vin_m and vout_m:
+                pair = type("M", (), {"group": lambda self, i, a=vin_m, b=vout_m:
+                                      a.group(1) if i == 1 else b.group(1)})()
+        iout_m = re.search(r"(?:输出|负载)?\s*(\d+(?:\.\d+)?)\s*[aA](?![a-zA-Z])", req_num)
+        if pair:
+            vin, vout = float(pair.group(1)), float(pair.group(2))
+            parameters.update(input_v=vin, output_v=vout)
+            if vout >= vin:
+                adaptations.append(f"需求为{vin:g}V转{vout:g}V（升压），降压模板反馈计算不适用，已警告改拓扑")
+            elif not 0.8 <= vout <= 25:
+                warnings.append(f"电压不匹配风险：输出{vout:g}V超出MP1584可调范围0.8-25V，须换拓扑/器件")
+                adaptations.append(f"输出{vout:g}V超出模板范围，未套用5V反馈计算")
+            else:
+                r1, r2, actual = _feedback_pair(vout)
+                duty = vout / vin
+                ripple = (vin - vout) * duty / (15e-6 * 500e3)
+                calcs[0] = (f"按需求{vin:g}V转{vout:g}V定制：Vout=0.8×(1+R1/R2)，取"
+                            f"R1={r1/1000:g}kΩ/R2={r2/1000:g}kΩ（E24配对）→ 实际输出约{actual:.2f}V"
+                            f"（与目标偏差{abs(actual-vout)/vout*100:.1f}%，FB基准0.8V±3%另计）")
+                calcs[1] = (f"开关频率取200kΩ≈500kHz；{vin:g}V→{vout:g}V、L=15uH时电感纹波"
+                            f"ΔIL=({vin:g}-{vout:g})×({vout:g}/{vin:g})/(15uH×500kHz)≈{ripple:.2f}A，"
+                            "电感峰值电流=负载电流+纹波/2，饱和电流须留余量")
+                power_tree[0] = (f"输入{vin:g}V → MP1584非同步降压（内部高边MOS+外部SS34续流）"
+                                 f"→ 输出约{actual:.2f}V（反馈R1={r1/1000:g}kΩ/R2={r2/1000:g}kΩ设定）")
+                adaptations.append(f"电压变换{vin:g}V→{vout:g}V：反馈电阻按E24配对选R1={r1/1000:g}kΩ/R2={r2/1000:g}kΩ，"
+                                   f"实际输出约{actual:.2f}V，纹波与电源树同步重算")
+                if iout_m:
+                    iout = float(iout_m.group(1))
+                    parameters["output_a"] = iout
+                    diode_avg = iout * (1 - duty)
+                    calcs.append(f"按需求输出{iout:g}A定制：续流二极管平均电流≈{iout:g}×(1-{duty:.2f})"
+                                 f"≈{diode_avg:.2f}A，SS34(3A/SMA)须核算温升，接近满载改SS54/SMB或同步降压；"
+                                 f"输入电流按效率85%粗估约{vout*iout/(vin*0.85):.2f}A（仅选保险丝量级，效率须实测）")
+                    adaptations.append(f"输出电流{iout:g}A：续流二极管与输入保险丝按实际电流核算")
+    if tpl and title.startswith("继电器"):
+        n = _count_any(req, r"路\s*(?:继电器|隔离|控制|输出)?", r"继电器", r"路")
+        if n:
+            if n > 16:
+                warnings.append(f"电流超限风险：{n}路继电器超出模板范围（上限16路），已按16路规划，更多路须分组供电与驱动")
+                n = 16
+            parameters["relay_channels"] = n
+            if n != 1:
+                for name in ("继电器 SRD-05VDC", "EL817", "SS14", "AO3400", "LED", "接线端子"):
+                    _scale(name, n)
+                r = _part("电阻")
+                if r: r.qty = 4 + 4 * n
+                notes.append(f"按{n}路定制：每路独立光耦+MOSFET+续流二极管+指示LED，"
+                             f"线圈总电流约{70*n}mA@5V，5V电源须按此加余量选型，触点侧各路隔离间距逐路核对")
+                adaptations.append(f"继电器{n}路：继电器/光耦/续流/MOSFET/LED/端子数量与BOM按{n}路缩放，"
+                                   f"线圈总电流约{70*n}mA")
+    if tpl and title.startswith("直流电机"):
+        n = _count_any(req, r"路\s*(?:直流)?(?:电机|马达|驱动)?", r"(?:电机|马达)", r"路")
+        if n:
+            if n > 8:
+                warnings.append(f"电流超限风险：{n}路电机超出模板范围（上限8路），已按8路规划")
+                n = 8
+            parameters["motor_channels"] = n
+            chips = (n + 1) // 2
+            _scale("DRV8833", chips)
+            _scale("直流减速电机接口", n)
+            if n == 1:
+                notes.append("单路定制：DRV8833双路可并联驱动1个电机（约3A RMS，须按手册并联接法与限流），或只用一路、另一路输入接地")
+                adaptations.append("电机单路：接口数量改1，并注明双路并联选项")
+            elif n != 2:
+                notes.append(f"按{n}路定制：需{chips}颗DRV8833（每颗双路），主控PWM/GPIO数量与电源载流逐路核算，堵转电流叠加须限流")
+                adaptations.append(f"电机{n}路：DRV8833数量改{chips}颗、接口{n}个，BOM同步缩放")
+    if tpl and title.startswith("RS485"):
+        n = _count_any(req, r"路\s*(?:RS485|485|modbus|通信|串口)?", r"(?:RS485|485)", r"路")
+        if n and n != 1:
+            if n > 8:
+                warnings.append(f"电流超限风险：{n}路RS485超出模板范围（上限8路），已按8路规划")
+                n = 8
+            parameters["rs485_channels"] = n
+            for name in ("SP3485", "SMBJ6.5CA", "接线端子"):
+                _scale(name, n)
+            notes.append(f"按{n}路定制：每路独立SP3485+TVS+端子，偏置330Ω与120Ω终端逐路独立（终端仅总线两端焊）；"
+                         f"主控需{n}组UART与方向控制GPIO，不足时加串口扩展并核算波特率")
+            adaptations.append(f"RS485 {n}路：收发器/TVS/端子数量与BOM按{n}路缩放")
+    if tpl and title.startswith("555"):
+        n = _count_any(req, r"(?:个|颗|只)\s*(?:LED|灯珠)", r"(?:LED|灯珠)", r"(?:个|颗|只)")
+        if n:
+            if n > 100:
+                warnings.append(f"电流超限风险：{n}个LED超出模板范围（上限100个），已按100个规划")
+                n = 100
+            parameters["led_count"] = n
+            if n != 1:
+                _scale("LED", n)
+                r = _part("电阻")
+                if r: r.qty = max(r.qty, n + 4)
+                calcs.append(f"按{n}个LED定制：每颗LED独立串180Ω限流后并联（禁止多颗共用一颗限流电阻，均流差），"
+                             f"总电流约{10*n}mA@3.7V，AO3400与电池放电能力按此核算；串联接法须升压，不在本模板内")
+                adaptations.append(f"LED {n}颗：数量/限流电阻/总电流（约{10*n}mA）同步缩放")
+        chg = (re.search(r"充电电流\s*(\d+(?:\.\d+)?)\s*(mA|A)(?![a-zA-Z])", req_num)
+               or re.search(r"(\d+(?:\.\d+)?)\s*(mA|A)(?![a-zA-Z])\s*充电", req_num))
+        if chg:
+            ma = float(chg.group(1)) * (1000 if chg.group(2) == "A" else 1)
+            parameters["charge_current_ma"] = ma
+            if ma > 1000:
+                warnings.append(f"电流超限风险：充电电流{ma:.0f}mA超过TP4056上限1A，须换充电芯片或降流")
+                adaptations.append(f"充电电流{ma:.0f}mA超TP4056上限，未套用默认1.2kΩ，已警告")
+            elif ma > 0:
+                rprog = _nearest_e24(1100 / ma)  # kΩ
+                actual_ma = 1100 / rprog
+                calcs.append(f"按需求充电电流{ma:.0f}mA定制：Rprog=1100/Ibat≈{1100/ma:.2f}kΩ，"
+                             f"取E24标称{rprog:g}kΩ → 实际约{actual_ma:.0f}mA（须≤电芯允许充电电流，常按≤1C）")
+                adaptations.append(f"充电电流{ma:.0f}mA：PROG电阻改{rprog:g}kΩ（实际约{actual_ma:.0f}mA）")
+    if tpl and _mentioned(req, r"oled|显示屏|液晶屏|lcd"):
+        if "stm32" in tpl["keys"] or "esp32" in tpl["keys"]:
+            parts.append(dc_replace(CATALOG["oled"]))
+            parameters["oled"] = True
+            notes.append("OLED(SSD1306)走I2C（地址0x3C，与SHT30的0x44不冲突），SCL/SDA与传感器共用总线时上拉只保留一组4.7kΩ；模块排针丝印VCC/GND顺序各家不一，下单前核对")
+            extra_connections.append({"net": "I2C_OLED", "endpoints": ["主控I2C SCL/SDA", "OLED SCL/SDA"],
+                                      "note": "地址0x3C；上拉只保留一组"})
+            adaptations.append("配件OLED显示屏：已加入BOM（SSD1306 I2C）与连接关系")
+        else:
+            warnings.append("需求含显示屏但本模板无主控：OLED须主控驱动，已警告未加入BOM，请改带主控模板")
+    if tpl and _mentioned(req, r"蜂鸣器|buzzer"):
+        if "stm32" in tpl["keys"] or "esp32" in tpl["keys"]:
+            parts.append(dc_replace(CATALOG["buzzer"]))
+            parts.append(dc_replace(CATALOG["mosfet"]))
+            parts.append(dc_replace(CATALOG["diode"]))
+            parameters["buzzer"] = True
+            notes.append("有源蜂鸣器经AO3400低边驱动（GPIO不直驱，电流约30mA），蜂鸣器两端并联SS14续流，栅极串100Ω并下拉防误响")
+            extra_connections.append({"net": "BUZZER", "endpoints": ["主控GPIO", "100Ω栅极电阻", "AO3400栅极"],
+                                      "note": "蜂鸣器接3V3与AO3400漏极之间，SS14并联续流"})
+            adaptations.append("配件蜂鸣器：已加入BOM（蜂鸣器+AO3400驱动+SS14续流）与连接关系")
+        else:
+            warnings.append("需求含蜂鸣器但本模板无主控驱动：已警告未加入BOM，请确认驱动方式")
     parts = _assign_refs(parts)
     if len(req.strip()) < 8:
         questions = questions or CLARIFY
@@ -544,12 +740,13 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
     if not isinstance(boards, int) or isinstance(boards, bool) or not 1 <= boards <= 10000:
         raise ValueError("boards 须为 1-10000 的整数（打样/批量块数）")
     connections = [{"net": n, "endpoints": e, "note": note}
-                   for n, e, note in CONNECTIONS.get(title, [])]
+                   for n, e, note in CONNECTIONS.get(title, [])] + extra_connections
     return {"requirement": req, "title": title, "boards": boards,
             "bom_total_boards_cny_estimate": round(total * boards, 2),
             "bom_total_boards_range_cny": [round(total_lo * boards, 2),
                                             round(total_hi * boards, 2)],
             "connections": connections,
+            "parameters": parameters, "adaptations": adaptations,
             "parts": part_dicts, "online_price": online,
             "bom_total_cny_estimate": total, "bom_total_range_cny": [total_lo, total_hi],
             "estimated_current_ma": est_ma,
@@ -579,6 +776,10 @@ def to_markdown(r: dict) -> str:
                   "> 须先处理下列警告；如确需导出，须显式加 `--acknowledge-safety-warnings`，"
                   "导出文件将内嵌警告并旁置 SAFETY-WARNING 醒目警告文件。"]
         lines += [f"> - ⚠️ {w}" for w in gate.get("critical_warnings", [])]
+        lines += [""]
+    if r.get("adaptations"):
+        lines += ["## 参数化定制（按需求指定参数调整，非模板默认值）", ""]
+        lines += [f"- {x}" for x in r["adaptations"]]
         lines += [""]
     lines += ["## 电源树", ""]
     lines += [f"- {x}" for x in r["power_tree"]]

@@ -99,6 +99,8 @@ def to_schematic_json(r: dict, lcsc_codes: dict | None = None) -> str:
         "components": components,
         "nets": [],
         "connections": r.get("connections", []),
+        "parameters": r.get("parameters", {}),
+        "adaptations": r.get("adaptations", []),
         "net_status": "未生成引脚级网表：connections 为描述性连接关系（网络名+器件/引脚名端点+备注），"
                       "供落图逐条核对；须在嘉立创EDA专业版桌面客户端（或经嘉立创EDA CLI Skill）"
                       "回读库符号引脚后按 connections 与 schematic_notes 连线并跑 ERC，"
@@ -222,6 +224,8 @@ def validate_schematic_json(text: str) -> list:
             or not isinstance(c.get("endpoints"), list) or len(c["endpoints"]) < 2
             for c in conns):
         errors.append("connections结构非法（须为含net与≥2端点的列表）")
+    if not isinstance(doc.get("parameters"), dict) or not isinstance(doc.get("adaptations"), list):
+        errors.append("parameters/adaptations缺失（参数化定制记录不得省略）")
     if not doc.get("import_steps"):
         errors.append("缺import_steps")
     return errors
