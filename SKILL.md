@@ -1,6 +1,6 @@
 ---
 name: hw-wish-planner
-description: 许愿式硬件开发助手：一句话需求→器件选型清单、BOM成本估算(价格区间+替代料，可选--online-price读立创商城公开页核价)、电源树、原理图设计说明、关键计算、PCB布局要点、制造文件检查清单。覆盖9类模板：555呼吸灯、USB转TTL、ESP32节点、电机驱动、继电器隔离、RS485、LoRa节点、DC-DC降压、STM32最小系统。输出含连接关系表（落图逐条核对），--boards N 可缩放批量BOM合计。当用户提出做一块板/硬件小产品构想、需要选型或估算成本时使用。输出可交给嘉立创EDA CLI Skill 继续在嘉立创EDA专业版中落图。
+description: 许愿式硬件开发助手：一句话需求→器件选型清单、BOM成本估算(价格区间+替代料，可选--online-price读立创商城公开页核价)、电源树、原理图设计说明、关键计算、PCB布局要点、制造文件检查清单。覆盖9类模板：555呼吸灯、USB转TTL、ESP32节点、电机驱动、继电器隔离、RS485、LoRa节点、DC-DC降压、STM32最小系统。输出含连接关系表（落图逐条核对）与参数化定制（电压变换/通道数/LED数/充电电流/OLED/蜂鸣器按需求落实到数量、计算与BOM），--boards N 可缩放批量BOM合计。当用户提出做一块板/硬件小产品构想、需要选型或估算成本时使用。输出可交给嘉立创EDA CLI Skill 继续在嘉立创EDA专业版中落图。
 ---
 
 # 许愿式硬件开发助手
@@ -11,7 +11,7 @@ description: 许愿式硬件开发助手：一句话需求→器件选型清单�
 1. 收集需求：功能、供电方式、接口、尺寸/成本约束。信息不足时先问清供电与主控，再规划。
 2. 运行规划脚本（纯标准库，离线）：
    `python3 scripts/hw_plan.py "<一句话需求>"`（路径相对于本 Skill 目录；`--format md|json|csv|bom-csv|netlist|schematic-json`，`-o 文件` 写出；bom-csv=嘉立创列序BOM、netlist=Protel2元件段骨架（无网络段）、schematic-json=交接JSON（nets为空）；用户要核价时加 `--online-price`，低频读立创商城公开商品页价，失败自动回退估算）
-3. 把输出的电源树、选型表、BOM估算、关键计算、布局要点、制造检查清单呈现给用户，明确标注价格为估算区间、非实时报价；若启用在线核价，标注来源/核价时间/库存状态与回退件，混合总价不是整单报价。若输出含追问清单，先逐项问清再重新规划；若含警告（高压/电压不匹配/功耗电流超限），先处理警告再继续；高危警告触发 safety_gate=blocked，制造类导出（bom-csv/netlist/schematic-json/csv）默认阻断（退出码3），不得绕过——确需导出时须用户显式确认后加 `--acknowledge-safety-warnings`，并提醒警告文件 `.SAFETY-WARNING.txt` 须与导出文件一同保存/传递。
+3. 把输出的参数化定制（如有）、电源树、选型表、BOM估算、关键计算、布局要点、制造检查清单呈现给用户，明确标注价格为估算区间、非实时报价；若启用在线核价，标注来源/核价时间/库存状态与回退件，混合总价不是整单报价。若输出含追问清单，先逐项问清再重新规划；若含警告（高压/电压不匹配/功耗电流超限），先处理警告再继续；高危警告触发 safety_gate=blocked，制造类导出（bom-csv/netlist/schematic-json/csv）默认阻断（退出码3），不得绕过——确需导出时须用户显式确认后加 `--acknowledge-safety-warnings`，并提醒警告文件 `.SAFETY-WARNING.txt` 须与导出文件一同保存/传递。
 4. 用户确认后，如需落图：先导出 `--format schematic-json`（及需要时的 bom-csv/netlist）作为交接文件，再调用嘉立创EDA CLI Skill（easyeda/easyeda-cli-skill，需本机安装嘉立创EDA专业版桌面客户端 v4.1.70+，官方支持 Windows/macOS/Linux，浏览器版不支持 CLI），按原理图设计说明在 .eprj3 工程中建图连线；命令以本机客户端 `--help` 为准，不凭记忆编造。netlist 仅元件段、schematic-json 的 nets 为空，不得宣称已生成可打板工程。
 5. 打板前逐项核对制造检查清单，并在立创商城核对库存与实时价格。
 
