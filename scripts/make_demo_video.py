@@ -107,19 +107,20 @@ for fmt in ["bom-csv","netlist","schematic-json"]:
 p,sub=terminal("04 · 导出格式","三种导出：bom-csv / netlist / schematic-json，交嘉立创EDA落图连线",
   'python3 scripts/hw_plan.py "…" --format bom-csv|netlist|schematic-json',exp,"s07.png")
 segs.append((p,15,sub,True))
-segs.append((slide("05 · 完成情况","四块板已实测落图：ERC/DRC/飞线 0（真实文件清单，非客户端截图）",
-  "四板完成情况（离线落图，未实物打样）",
+segs.append((slide("05 · 完成情况","五块板已实测落图：ERC/DRC/飞线 0（真实文件清单，非客户端截图）",
+  "五板完成情况（离线落图，未实物打样）",
   ["555呼吸灯板：24器件/19网络，267走线/19过孔，ERC 0 / DRC 0",
    "ESP32温湿度节点：21器件/12网络，205走线/10过孔，ERC 0 / DRC 0",
    "RS485通信小板：22器件/15网络，242走线/19过孔，ERC 0 / DRC 0",
-   "CH340C USB转TTL：12器件/13网络，228走线/29过孔，ERC 0 / DRC 0"],"s08.png"),18,None,False))
-gerber=run(["bash","-c","ls examples/eprj3-555/exports/ examples/eprj3-esp32/exports/ examples/eprj3-rs485/exports/ examples/eprj3-ch340/exports/ && unzip -l examples/eprj3-555/exports/555-breathing-light_Gerber.zip"])
+   "CH340C USB转TTL：12器件/13网络，228走线/29过孔，ERC 0 / DRC 0",
+   "DC-DC降压12V转5V：18器件/11网络，130走线/32过孔，ERC 0 / DRC 0"],"s08.png"),18,None,False))
+gerber=run(["bash","-c","ls examples/eprj3-555/exports/ examples/eprj3-esp32/exports/ examples/eprj3-rs485/exports/ examples/eprj3-ch340/exports/ examples/eprj3-dcdc/exports/ && unzip -l examples/eprj3-555/exports/555-breathing-light_Gerber.zip"])
 p,sub=terminal("05 · 完成情况","制造文件齐全：Gerber + 钻孔 + BOM + 坐标（555现行267走线/19过孔）",
   "ls examples/eprj3-*/exports/ && unzip -l …555…Gerber.zip",gerber,"s09.png")
 segs.append((p,15,sub,True))
 segs.append((slide("06 · 完成情况与限制","现有限制如实说明：估算不是报价，规划不是打板保证",
   "做到了什么，没做到什么",
-  [f"已完成：一句话规划、异常与安全门禁、{TEST_RESULT}测试、三种导出、四板真实落图",
+  [f"已完成：一句话规划、异常与安全门禁、{TEST_RESULT}测试、三种导出、五板真实落图",
    "价格是估算区间：在线核价仅已映射关键器件公开页价，非整单报价",
    "规划脚本不直接生成 .eprj3：导出交接文件后由嘉立创EDA落图连线",
    "未实物打样：自动/人工坐标布局限制已标注，量产前须实测温升/射频/EMC"],"s10.png"),20,None,False))
