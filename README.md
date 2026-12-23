@@ -124,7 +124,8 @@ python3 tests/run_tests.py   # 运行全部测试案例（133个：9模板+3异�
 - `docs/参赛合规清单.md`：对照活动页原文的逐项合规状态
 - `demo-video.mp4` / `demo-video-简介.txt`：演示视频（2分51秒，1920×1080，H.264/AAC，AI中文配音+大字幕，含参赛话题与本仓库链接）与发布简介，待发布后回填视频链接；视频含真实终端节选演示（含多功能综合板段）、异常处理与安全门禁、133/133测试、五板完成情况与真实Gerber渲染的PCB图（scripts/render_pcb.py）、目标—证据—结果对照（555现行267走线/19过孔）
 - `docs/演示视频脚本分镜.md`：演示视频制作方案与分镜（已按此渲染 demo-video.mp4）
-- `scripts/make_demo_video.py`：演示视频重渲染脚本（真实终端输出、现行测试数自动读取；依赖 Pillow/ffmpeg/CJK字体）
+- `scripts/make_demo_video.py`：演示视频重渲染脚本（真实终端输出、现行测试数自动读取；依赖 Pillow/ffmpeg/CJK字体/edge-tts 配音）
+- `scripts/render_pcb.py`：从真实 Gerber 制造文件渲染 PCB 图（铜面/丝印/钻孔），供演示视频使用
 - `.github/workflows/tests.yml`：GitHub Actions 测试工作流（建仓后 push/PR 自动跑全部测试）
 
 ## 已实现 / 限制
