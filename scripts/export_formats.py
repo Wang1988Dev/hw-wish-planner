@@ -96,6 +96,7 @@ def to_schematic_json(r: dict, lcsc_codes: dict | None = None) -> str:
         "schema": "hw-wish-planner/schematic-json",
         "schema_version": 1,
         "title": r["title"], "requirement": r["requirement"],
+        "modules": r.get("modules", [r["title"]]),
         "components": components,
         "nets": [],
         "connections": r.get("connections", []),

@@ -78,7 +78,11 @@ segs.append((slide("01 · 使用场景","目标用户：硬件初学者与创客
 out555=run(["python3","scripts/hw_plan.py","做一块锂电池供电的555呼吸灯板，要能Type-C充电"])
 p,sub=terminal("02 · 真实操作演示","真实输入与可核验结果：电源树、BOM 4.27元(2.72-5.75)、关键计算",
   'python3 scripts/hw_plan.py "做一块锂电池供电的555呼吸灯板，要能Type-C充电"',out555,"s02.png")
-segs.append((p,30,sub,True))
+segs.append((p,25,sub,True))
+out_comp=run(["python3","scripts/hw_plan.py","做一个ESP32温湿度节点，再加继电器控制水泵，带OLED"])
+p,sub=terminal("02 · 多功能综合板","多功能需求合并规划：ESP32+继电器+OLED全部展开，共享去重、整合核查",
+  'python3 scripts/hw_plan.py "ESP32温湿度节点+继电器控制水泵+OLED"',out_comp,"s02b.png")
+segs.append((p,15,sub,True))
 out_hv=run(["python3","scripts/hw_plan.py","做一块220V市电供电的板子"])
 p,sub=terminal("03 · 异常处理","异常处理：涉及220V市电——明确警告，不给高压设计",
   'python3 scripts/hw_plan.py "做一块220V市电供电的板子"',out_hv,"s03.png")
@@ -120,7 +124,7 @@ p,sub=terminal("05 · 完成情况","制造文件齐全：Gerber + 钻孔 + BOM 
 segs.append((p,15,sub,True))
 segs.append((slide("06 · 完成情况与限制","现有限制如实说明：估算不是报价，规划不是打板保证",
   "做到了什么，没做到什么",
-  [f"已完成：一句话规划、异常与安全门禁、{TEST_RESULT}测试、三种导出、五板真实落图",
+  [f"已完成：一句话规划、多功能综合板合并、异常与安全门禁、{TEST_RESULT}测试、三种导出、五板真实落图",
    "价格是估算区间：在线核价仅已映射关键器件公开页价，非整单报价",
    "规划脚本不直接生成 .eprj3：导出交接文件后由嘉立创EDA落图连线",
    "未实物打样：自动/人工坐标布局限制已标注，量产前须实测温升/射频/EMC"],"s10.png"),20,None,False))

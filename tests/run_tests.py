@@ -23,7 +23,7 @@ BOUNDARY = [
   ("边界1 空需求", "", "通用小板（需求未匹配模板）", "过于简略", None),
   ("边界2 否定句", "不用继电器，做ESP32温湿度节点", "ESP32温湿度联网节点", None, "多个模板"),
   ("边界3 24V降压不误报", "做一个24V转5V降压模块", "DC-DC降压电源模块", None, "电压不匹配"),
-  ("边界4 多功能不静默丢弃", "ESP32加继电器控制电灯", "继电器隔离控制板", "多个模板", None),
+  ("边界4 多功能综合板不丢弃", "ESP32加继电器控制电灯", "综合板：ESP32温湿度联网节点 + 继电器隔离控制板", "市电电器", "多个模板"),
   ("边界5 继电器控家电警告", "做一块继电器隔离控制板，控制家里电灯开关", "继电器隔离控制板", "市电电器", None),
   ("边界6 英文市电", "make a relay board for mains lamp", "继电器隔离控制板", "市电/高压", None),
   ("边界7 英文锂电", "lithium battery breathing LED board", "555呼吸灯板", "锂电池", None),
@@ -312,7 +312,50 @@ def main():
     for label, passed in param_checks:
         print(f"{'PASS' if passed else 'FAIL'} {label}")
         failed += 0 if passed else 1
-    total = len(CASES) + len(BOUNDARY) + 1 + len(online_checks) + len(export_checks) + len(ds_checks) + len(feat_checks) + len(param_checks)
+
+    # 多功能综合板合并：全部功能展开、共享去重、整合核查，不静默丢弃
+    r_comp = hw_plan.plan("做一个ESP32温湿度节点，再加继电器控制水泵，带OLED")
+    r_motor485 = hw_plan.plan("做一块双路直流电机驱动板加RS485通信，7.4V锂电池供电")
+    r_dcdc_esp = hw_plan.plan("做一个12V转5V降压模块给ESP32温湿度节点供电")
+    r_relay4_esp = hw_plan.plan("做一块四路继电器控制板，ESP32联网控制，带蜂鸣器")
+    r_dual = hw_plan.plan("做一个ESP32节点加LoRa远距离传感，433MHz")
+    r_comp_hv = hw_plan.plan("做一个ESP32节点加继电器控制220V市电电灯")
+    comp_checks = [
+        ("综合1 ESP32+继电器+OLED全展开", r_comp["title"].startswith("综合板：")
+         and qty_of(r_comp, "ESP32-WROOM-32") == 1 and qty_of(r_comp, "继电器 SRD-05VDC") == 1
+         and qty_of(r_comp, "OLED显示屏 SSD1306") == 1 and not r_comp["warnings"]
+         and len({x["ref"] for x in r_comp["parts"]}) == len(r_comp["parts"])
+         and abs(r_comp["bom_total_cny_estimate"]
+                 - sum(x["subtotal_cny"] for x in r_comp["parts"])) < 0.01),
+        ("综合2 共享主控/LDO/晶振去重", qty_of(r_motor485, "STM32F103C8T6") == 1
+         and qty_of(r_motor485, "AMS1117-3.3") == 1 and qty_of(r_motor485, "晶振") == 1
+         and qty_of(r_motor485, "DRV8833") == 1 and qty_of(r_motor485, "SP3485") == 1
+         and any("多电源域" in w for w in r_motor485["warnings"])
+         and not any("电压不匹配" in w for w in r_motor485["warnings"])),
+        ("综合3 DC-DC供电不误报+并联警告", qty_of(r_dcdc_esp, "MP1584EN") == 1
+         and qty_of(r_dcdc_esp, "ESP32-WROOM-32") == 1
+         and not any("电压不匹配" in w for w in r_dcdc_esp["warnings"])
+         and any("不得直接并联" in w for w in r_dcdc_esp["warnings"])),
+        ("综合4 参数化通道在综合板保留", qty_of(r_relay4_esp, "继电器 SRD-05VDC") == 4
+         and qty_of(r_relay4_esp, "有源蜂鸣器") == 1
+         and r_relay4_esp["parameters"].get("relay_channels") == 4),
+        ("综合5 双主控整合警告", any("双主控" in w for w in r_dual["warnings"])
+         and qty_of(r_dual, "SHT30") == 1 and qty_of(r_dual, "AMS1117-3.3") == 1),
+        ("综合6 市电综合板安全门禁", r_comp_hv["safety_gate"]["level"] == "blocked"
+         and any("市电/高压" in w for w in r_comp_hv["warnings"])),
+        ("综合7 连接关系模块前缀不串网",
+         len({c["net"] for c in r_comp["connections"]}) >= 8
+         and any(c["net"].startswith("继电器:") for c in r_comp["connections"])
+         and any(c["net"].startswith("ESP32:") for c in r_comp["connections"])),
+        ("综合8 schematic-json含modules且校验通过",
+         not ef.validate_schematic_json(ef.to_schematic_json(r_comp, codes))
+         and json.loads(ef.to_schematic_json(r_comp, codes))["modules"]
+             == ["ESP32温湿度联网节点", "继电器隔离控制板"]),
+    ]
+    for label, passed in comp_checks:
+        print(f"{'PASS' if passed else 'FAIL'} {label}")
+        failed += 0 if passed else 1
+    total = len(CASES) + len(BOUNDARY) + 1 + len(online_checks) + len(export_checks) + len(ds_checks) + len(feat_checks) + len(param_checks) + len(comp_checks)
     print(f"\n结果：{total-failed}/{total} 通过")
     return 1 if failed else 0
 if __name__ == "__main__":

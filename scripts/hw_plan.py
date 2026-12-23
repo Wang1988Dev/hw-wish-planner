@@ -164,7 +164,7 @@ TEMPLATES = [
                 "Viso=5000Vrms是1分钟耐压测试值而非工作电压，整板隔离能力由PCB爬电/电气间隙与安规决定",
                 "触点额定10A/250VAC，感性负载（电机/灯具）按额定1/3降额使用"],
   layout=["强弱电之间开槽隔离，爬电距离≥3mm（市电负载时≥6mm并做安规评估）","触点走线加宽并开窗上锡增强载流","续流二极管紧贴继电器线圈引脚"]),
- dict(pattern=r"485|rs-?485|modbus", title="RS485通信小板", supply_v=3.3, max_input_v=6.0, priority=30,
+ dict(pattern=r"485|rs-?485|modbus", title="RS485通信小板", supply_v=5.0, max_input_v=6.0, priority=30,
   keys=["sp3485","tvs485","terminal","resistor","capacitor","header","stm32","crystal","ams1117","button"],
   power_tree=["5V输入 → AMS1117-3.3 → STM32 + SP3485","A/B差分线 → 接线端子（总线侧TVS防护）"],
   notes=["SP3485供电3.3V±5%，DE//RE并接由主控GPIO控制收发方向（RE=1且DE=0持续约>0.6us进入关断，唤醒接收约需1.8us，Modbus应答延时须留余量）","A/B间预留120Ω终端电阻跳线，总线两端各接一个；RO/DI接主控UART，DE/DI/RE逻辑门限2.0V/0.8V可接3.3V或5V逻辑"],
@@ -445,8 +445,47 @@ def _mentioned(req: str, pattern: str) -> bool:
     """配件提及判定（带紧邻否定过滤：「不要OLED」不加屏）。"""
     return _template_matches({"pattern": pattern}, req)
 
-def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int = 1) -> dict:
-    """fetcher(source)->dict 仅供离线测试注入；默认用 fetch_online_price 真实请求。"""
+def _apply_online(part_dicts, online_price, fetcher):
+    """在线核价（单模板与综合板共用）：只读公开页，失败回退估算，不重试不绕验证。"""
+    online = {"attempted": bool(online_price), "checked_at": None,
+              "source": "立创商城公开商品页 JSON-LD（item.szlcsc.com，无需登录）",
+              "ok_count": 0, "fallback_count": 0, "bom_total_mixed_cny": None,
+              "note": "未启用在线核价：价格为估算区间（--online-price 可选核价）"}
+    if online_price:
+        fetch = fetcher or fetch_online_price
+        checked_at = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds")
+        online["checked_at"] = checked_at
+        mixed = 0.0
+        for pd in part_dicts:
+            src = ONLINE_SOURCES.get(pd["name"])
+            if not src:
+                pd["online_price_status"] = "未映射公开商品页，保留估算"
+                mixed += pd["subtotal_cny"]
+                continue
+            pd.update(online_model=src["model"], online_lcsc_code=src["lcsc_code"],
+                      online_price_url=src["url"], online_price_checked_at=checked_at)
+            try:
+                got = fetch(src)
+                pd.update(online_price_cny=got["price_cny"],
+                          online_availability=got.get("availability", ""),
+                          online_price_status="ok（立创商城公开页价"
+                          + (f"，库存状态:{got['availability']}" if got.get("availability") else "")
+                          + "，下单前仍须人工核库存/阶梯价）")
+                online["ok_count"] += 1
+                mixed += round(pd["qty"] * got["price_cny"], 2)
+            except Exception as e:  # 网络/验证/解析失败一律回退，不重试、不绕验证
+                pd["online_price_status"] = f"核价失败已回退估算：{type(e).__name__}: {e}"
+                online["fallback_count"] += 1
+                mixed += pd["subtotal_cny"]
+        online["bom_total_mixed_cny"] = round(mixed, 2)
+        online["note"] = (f"在线核价 {online['ok_count']} 件成功、{online['fallback_count']} 件回退估算；"
+                          "混合总价=已核价器件公开页价+其余器件估算中值，非整单报价")
+    return online
+
+def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int = 1,
+         _force_title: str = None) -> dict:
+    """fetcher(source)->dict 仅供离线测试注入；默认用 fetch_online_price 真实请求。
+    _force_title 仅供综合板合并时逐模板展开，外部勿用。"""
     warnings, questions = [], []
     # 全角数字/字母归一（２４Ｖ -> 24V，只动字母数字不动中文标点）；
     # 截断先于一切解析，模板/电压/警告口径一致，requirement 回显同为截断后文本，
@@ -469,10 +508,13 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
     if len(matched) > 1:
         matched = [t for t in matched if not (t["title"].startswith("STM32")
                    and not re.search(r"最小系统|开发板", match_text, re.I))]
+    if _force_title is not None:
+        matched = [t for t in TEMPLATES if t["title"] == _force_title]
+    elif len(matched) > 1:
+        # 多功能需求做综合板合并（共享器件去重、电源/引脚整合核查），
+        # 不再只展开第一个模板、静默丢弃其余功能。
+        return _compose(requirement, matched, online_price, fetcher, boards)
     tpl = matched[0] if matched else None
-    if len(matched) > 1:
-        others = "、".join(t["title"] for t in matched[1:])
-        warnings.append(f"需求同时涉及多个模板（另匹配：{others}）：本规划只按「{tpl['title']}」展开，其余功能未包含，请确认是做一块综合板还是拆分")
     if tpl:
         title, parts = tpl["title"], [CATALOG[k] for k in tpl["keys"]]
         notes, power_tree, layout, calcs = tpl["notes"], tpl["power_tree"], tpl["layout"], tpl["calcs"]()
@@ -534,7 +576,7 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
                                  f"输入电流按效率85%粗估约{vout*iout/(vin*0.85):.2f}A（仅选保险丝量级，效率须实测）")
                     adaptations.append(f"输出电流{iout:g}A：续流二极管与输入保险丝按实际电流核算")
     if tpl and title.startswith("继电器"):
-        n = _count_any(req, r"路\s*(?:继电器|隔离|控制|输出)?", r"继电器", r"路")
+        n = _count_any(req, r"路\s*(?:继电器|隔离控制|控制板|输出)", r"继电器", r"路")
         if n:
             if n > 16:
                 warnings.append(f"电流超限风险：{n}路继电器超出模板范围（上限16路），已按16路规划，更多路须分组供电与驱动")
@@ -550,7 +592,7 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
                 adaptations.append(f"继电器{n}路：继电器/光耦/续流/MOSFET/LED/端子数量与BOM按{n}路缩放，"
                                    f"线圈总电流约{70*n}mA")
     if tpl and title.startswith("直流电机"):
-        n = _count_any(req, r"路\s*(?:直流)?(?:电机|马达|驱动)?", r"(?:电机|马达)", r"路")
+        n = _count_any(req, r"路\s*(?:直流)?(?:电机|马达|驱动)", r"(?:电机|马达)", r"路")
         if n:
             if n > 8:
                 warnings.append(f"电流超限风险：{n}路电机超出模板范围（上限8路），已按8路规划")
@@ -566,7 +608,7 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
                 notes.append(f"按{n}路定制：需{chips}颗DRV8833（每颗双路），主控PWM/GPIO数量与电源载流逐路核算，堵转电流叠加须限流")
                 adaptations.append(f"电机{n}路：DRV8833数量改{chips}颗、接口{n}个，BOM同步缩放")
     if tpl and title.startswith("RS485"):
-        n = _count_any(req, r"路\s*(?:RS485|485|modbus|通信|串口)?", r"(?:RS485|485)", r"路")
+        n = _count_any(req, r"路\s*(?:RS485|485|modbus)", r"(?:RS485|485)", r"路")
         if n and n != 1:
             if n > 8:
                 warnings.append(f"电流超限风险：{n}路RS485超出模板范围（上限8路），已按8路规划")
@@ -704,39 +746,7 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
     total_hi = round(sum(p.qty*p.price_high for p in parts), 2)
     part_dicts = [asdict(p) | {"unit_price_cny": p.unit_price_cny, "subtotal_cny": p.subtotal}
                   for p in parts]
-    online = {"attempted": bool(online_price), "checked_at": None,
-              "source": "立创商城公开商品页 JSON-LD（item.szlcsc.com，无需登录）",
-              "ok_count": 0, "fallback_count": 0, "bom_total_mixed_cny": None,
-              "note": "未启用在线核价：价格为估算区间（--online-price 可选核价）"}
-    if online_price:
-        fetch = fetcher or fetch_online_price
-        checked_at = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds")
-        online["checked_at"] = checked_at
-        mixed = 0.0
-        for pd in part_dicts:
-            src = ONLINE_SOURCES.get(pd["name"])
-            if not src:
-                pd["online_price_status"] = "未映射公开商品页，保留估算"
-                mixed += pd["subtotal_cny"]
-                continue
-            pd.update(online_model=src["model"], online_lcsc_code=src["lcsc_code"],
-                      online_price_url=src["url"], online_price_checked_at=checked_at)
-            try:
-                got = fetch(src)
-                pd.update(online_price_cny=got["price_cny"],
-                          online_availability=got.get("availability", ""),
-                          online_price_status="ok（立创商城公开页价"
-                          + (f"，库存状态:{got['availability']}" if got.get("availability") else "")
-                          + "，下单前仍须人工核库存/阶梯价）")
-                online["ok_count"] += 1
-                mixed += round(pd["qty"] * got["price_cny"], 2)
-            except Exception as e:  # 网络/验证/解析失败一律回退，不重试、不绕验证
-                pd["online_price_status"] = f"核价失败已回退估算：{type(e).__name__}: {e}"
-                online["fallback_count"] += 1
-                mixed += pd["subtotal_cny"]
-        online["bom_total_mixed_cny"] = round(mixed, 2)
-        online["note"] = (f"在线核价 {online['ok_count']} 件成功、{online['fallback_count']} 件回退估算；"
-                          "混合总价=已核价器件公开页价+其余器件估算中值，非整单报价")
+    online = _apply_online(part_dicts, online_price, fetcher)
     if not isinstance(boards, int) or isinstance(boards, bool) or not 1 <= boards <= 10000:
         raise ValueError("boards 须为 1-10000 的整数（打样/批量块数）")
     connections = [{"net": n, "endpoints": e, "note": note}
@@ -764,6 +774,146 @@ def plan(requirement: str, online_price: bool = False, fetcher=None, boards: int
             "limitations": ["不生成 .eprj3 工程文件；可导出 bom-csv/netlist(仅元件段)/schematic-json(nets为空) 交给嘉立创EDA CLI Skill 与桌面客户端落图连线",
                             "价格为数量级估算区间，非实时报价",
                             "关键器件参数已按公开datasheet核对（见docs/器件参数核对表.md），但克隆料/分档料参数有差异，下单前核对具体料号手册；量产前须实测温升、纹波与EMC"]}
+
+# 综合板合并：多功能需求（如 ESP32+继电器+OLED）逐模板展开后合并，
+# 共享器件去重、通用件数量相加、电源域与引脚整合核查，不丢弃任何功能。
+_COMPOSE_RANK = {"ESP32": 0, "STM32": 1, "LoRa": 2, "直流电机": 3, "RS485": 4,
+                 "继电器": 5, "555": 6, "USB": 7, "DC-DC": 8}
+_SUM_QTY = {"电阻", "电容", "排针", "LED", "AO3400", "SS14", "接线端子",
+            "轻触开关", "电解电容", "自恢复保险丝", "ESD/TVS二极管"}
+_SHARED_NETS = {"GND", "3V3", "5V", "VBUS", "5V/3V3", "GND_LOAD"}
+
+def _compose(requirement, matched, online_price, fetcher, boards):
+    if not isinstance(boards, int) or isinstance(boards, bool) or not 1 <= boards <= 10000:
+        raise ValueError("boards 须为 1-10000 的整数（打样/批量块数）")
+    ordered = sorted(matched, key=lambda t: next(
+        (v for k, v in _COMPOSE_RANK.items() if t["title"].startswith(k)), 9))
+    subs = [plan(requirement, boards=1, _force_title=t["title"]) for t in ordered]
+    titles = [s["title"] for s in subs]
+    # 器件合并：同名同规格合并；共享件（主控/LDO/Type-C/晶振/配件）取最大数量，
+    # 通用件与各路独立件数量相加。去重记录如实写入 adaptations。
+    merged, deduped = {}, []
+    for s in subs:
+        for pd in s["parts"]:
+            key = (pd["name"], pd["spec"], pd["package"])
+            if key not in merged:
+                merged[key] = Part(pd["ref"], pd["name"], pd["spec"], pd["package"],
+                                   pd["qty"], pd["price_low"], pd["price_high"],
+                                   pd["alt"], pd["role"], pd.get("supply_v", ""),
+                                   pd.get("current_ma", 0.0))
+            elif pd["name"] in _SUM_QTY:
+                merged[key].qty += pd["qty"]
+            else:
+                if pd["qty"] <= merged[key].qty:
+                    deduped.append(pd["name"])
+                merged[key].qty = max(merged[key].qty, pd["qty"])
+    parts = _assign_refs(list(merged.values()))
+    total = round(sum(p.subtotal for p in parts), 2)
+    total_lo = round(sum(p.qty * p.price_low for p in parts), 2)
+    total_hi = round(sum(p.qty * p.price_high for p in parts), 2)
+    part_dicts = [asdict(p) | {"unit_price_cny": p.unit_price_cny,
+                               "subtotal_cny": p.subtotal} for p in parts]
+    online = _apply_online(part_dicts, online_price, fetcher)
+    def _merge(field):
+        out = []
+        for s in subs:
+            for x in s[field]:
+                tagged = f"[{s['title']}] {x}"
+                if tagged not in out:
+                    out.append(tagged)
+        return out
+    parameters, adaptations = {}, []
+    for s in subs:
+        parameters.update(s["parameters"])
+        adaptations += [a for a in s["adaptations"] if a not in adaptations]
+    shared = "、".join(sorted(set(deduped)))
+    adaptations.insert(0, f"多功能综合板：合并{' + '.join(titles)}，全部功能均已展开；"
+                          + (f"共享器件去重（{shared}只保留一份），" if shared else "无共享器件，")
+                          + "通用件数量相加，BOM按合并后重算")
+    # 警告合并与整合过滤：配件已在带主控子规划加入时，无主控子规划的
+    # 「未加入BOM」警告不再成立；DC-DC 子规划供电时其余模块的输入电压
+    # 按降压输出核对，不按原始输入误报不匹配。
+    acc_added = {k for s in subs for k in ("oled", "buzzer") if s["parameters"].get(k)}
+    dcdc = next((s for s in subs if s["title"].startswith("DC-DC")), None)
+    dcdc_out = dcdc["parameters"].get("output_v", 5.0) if dcdc else None
+    warnings = []
+    for s in subs:
+        for w in s["warnings"]:
+            if "显示屏但本模板无主控" in w and "oled" in acc_added:
+                continue
+            if "蜂鸣器但本模板无主控" in w and "buzzer" in acc_added:
+                continue
+            _vm = re.search(r"需求提到(\d+(?:\.\d+)?)V", w)
+            if _vm and w.startswith("电压不匹配") and any(
+                    t["title"] != s["title"] and float(_vm.group(1)) <= t["max_input_v"]
+                    for t in ordered) and "ams1117" in next(
+                    t["keys"] for t in ordered if t["title"] == s["title"]):
+                continue  # 该电压是另一模块的电源域，共享LDO输入范围已覆盖，整合风险另行警告
+            if dcdc and not s["title"].startswith("DC-DC") \
+                    and w.startswith("电压不匹配") and dcdc_out is not None \
+                    and dcdc_out <= next(t["max_input_v"] for t in ordered
+                                         if t["title"] == s["title"]):
+                continue
+            if w not in warnings:
+                warnings.append(w)
+    # 整合核查：电源域、双主控、3.3V轨负载
+    supplies = {t["title"]: t["supply_v"] for t in ordered}
+    if len(set(supplies.values())) > 1 and not dcdc:
+        desc = "、".join(f"{k}约{v:g}V" for k, v in supplies.items())
+        warnings.append(f"多电源域整合风险：各模块供电不同（{desc}），须确认电源架构"
+                        "（一路输入经稳压分发还是多路供电）、共地方式与上电时序后再打板")
+    mcus = [n for n in ("ESP32-WROOM-32", "STM32F103C8T6")
+            if any(p.name == n for p in parts)]
+    if len(mcus) > 1:
+        warnings.append(f"双主控整合风险：综合板同时含{'与'.join(mcus)}，须确认分工与"
+                        "通信方式（UART/SPI/I2C），或只保留一个主控以免成本与引脚浪费")
+    logic_ma = sum(p.current_ma * p.qty for p in parts if p.name in
+                   ("ESP32-WROOM-32", "STM32F103C8T6", "Ra-02 (SX1278)", "SHT30",
+                    "OLED显示屏 SSD1306", "SP3485", "CH340C"))
+    if any(p.name == "AMS1117-3.3" for p in parts) and logic_ma > 600:
+        warnings.append(f"电流超限风险：3.3V轨逻辑负载典型电流约{logic_ma:.0f}mA，"
+                        "接近AMS1117-3.3额定与热限，须改DC-DC降压或分轨供电并核算温升")
+    if dcdc and any(p.name == "USB Type-C 母座" for p in parts):
+        warnings.append("多电源域整合风险：DC-DC输出与Type-C 5V不得直接并联供电，"
+                        "须二选一或加电源切换/防倒灌电路，确认输入来源后再打板")
+    notes = _merge("schematic_notes") + [
+        "[综合板整合] 引脚分配逐项核对：I2C/SPI/UART/PWM/中断不得复用冲突，"
+        "strapping脚（ESP32 GPIO0/2/12/15、STM32 BOOT0/1）上电电平不得被外设拉偏",
+        "[综合板整合] 各模块地平面完整共地（继电器触点侧与光耦隔离侧除外），"
+        "大电流/开关节点（电机、继电器线圈、DC-DC SW）远离传感器与射频前端"]
+    connections, seen_conn = [], set()
+    for s in subs:
+        tag = next((k for k in _COMPOSE_RANK if s["title"].startswith(k)), s["title"])
+        for c in s["connections"]:
+            net = c["net"] if c["net"] in _SHARED_NETS else f"{tag}:{c['net']}"
+            key = (net, tuple(c["endpoints"]))
+            if key in seen_conn:
+                continue
+            seen_conn.add(key)
+            connections.append({"net": net, "endpoints": c["endpoints"],
+                                "note": f"[{s['title']}] {c['note']}"})
+    questions = []
+    for s in subs:
+        questions += [q for q in s["clarifying_questions"] if q not in questions]
+    return {"requirement": subs[0]["requirement"],
+            "title": "综合板：" + " + ".join(titles), "boards": boards,
+            "modules": titles,
+            "bom_total_boards_cny_estimate": round(total * boards, 2),
+            "bom_total_boards_range_cny": [round(total_lo * boards, 2),
+                                           round(total_hi * boards, 2)],
+            "connections": connections,
+            "parameters": parameters, "adaptations": adaptations,
+            "parts": part_dicts, "online_price": online,
+            "bom_total_cny_estimate": total, "bom_total_range_cny": [total_lo, total_hi],
+            "estimated_current_ma": sum(p.current_ma * p.qty for p in parts),
+            "power_tree": _merge("power_tree"), "schematic_notes": notes,
+            "key_calculations": _merge("key_calculations"),
+            "pcb_layout_notes": _merge("pcb_layout_notes"),
+            "manufacturing_checklist": subs[0]["manufacturing_checklist"],
+            "clarifying_questions": questions, "warnings": warnings,
+            "safety_gate": safety_gate(warnings),
+            "limitations": subs[0]["limitations"] + [
+                "综合板为多模板合并规划：模块间引脚分配、电源时序与电磁兼容须在落图时逐项核对，未做整板实物验证"]}
 
 def to_markdown(r: dict) -> str:
     req_echo = " ".join(str(r["requirement"]).split())
