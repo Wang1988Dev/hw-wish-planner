@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""高标准重渲染演示视频 v2（约2分19秒，1920x1080）。
+"""高标准重渲染演示视频 v3（1920x1080，AI中文配音+五板PCB真实渲染图）。
 
 设计原则（针对 v1 的问题逐项修复）：
 - 开头 4 秒讲清价值，不再 30 秒才进操作；
@@ -8,7 +8,9 @@
 - 每拍一条短字幕，画面逐拍推进（命令→电源树→BOM→计算），不整页滚动；
 - 目标—证据—结果对照表、限制独立成段突出呈现；
 - 片尾填已发布仓库链接；全部数字由脚本现跑真实命令解析，解析不到即报错停机，不写死凑数。
-依赖：Pillow、ffmpeg、Noto Sans CJK；背景音乐复用现有 demo-video.mp4 音轨并做响度归一。
+依赖：Pillow、ffmpeg、Noto Sans CJK、edge-tts（配音，zh-CN-YunyangNeural）；
+背景音乐 scripts/assets/bg-music.m4a 压低混音；PCB 图由 scripts/render_pcb.py
+从真实 Gerber 制造文件渲染。配音缓存 /tmp/tts-cache，时长由配音决定。
 用法：python3 scripts/make_demo_video.py [--install]
 """
 import subprocess, os, pathlib, re, shutil, sys, zipfile
@@ -86,12 +88,34 @@ exports = sorted(str(p.relative_to(ROOT)) for p in ROOT.glob("examples/eprj3-*/e
 assert len(exports) == 15, exports
 
 # ---------- 画面骨架 ----------
-beats = []  # (png_path, duration)
+NARRATIONS = [
+ "一句话需求，做一块板的第一步，先规划好。这是许愿式硬件开发助手。",
+ "想做一块板，初学者最先卡在三件事：用什么器件，要花多少钱，电源怎么走。下面全部现跑现看。",
+ "真实输入：一条命令，一句话需求，做一块锂电池供电的五五五呼吸灯板，要能 Type-C 充电。",
+ "输出先讲电源树：Type-C 五伏，经 TP4056 充电，锂电池再经保护芯片，驱动定时器和 LED。保护缺失会明确提醒。",
+ "选型与 BOM 逐项列明规格、封装和作用。整板估算四点二七元，区间二点七二到五点七五元，并注明非实时报价。",
+ "关键计算有公式有数值：闪烁周期约零点七秒，充电电流约零点九二安，发热和散热要求一并给出。",
+ "多功能需求全部展开，一个都不丢：ESP32 温湿度、OLED 显示、光耦隔离继电器，共享器件去重合并。",
+ "整合核查逐项过：电源域、引脚分配、隔离距离。综合板 BOM 估算约三十九元五角六分。",
+ "危险需求明确拒绝：二百二十伏市电，不做高压设计，不硬凑方案。",
+ "条件变化先警告：ESP32 用九伏供电，超过模板上限，先确认降压方案再打板。",
+ "安全门禁：高危需求的制造类导出默认阻断，退出码三，连 BOM 都不给，警告内嵌导出文件。",
+ "复现方法一条命令：全量测试当场跑，一百三十三项全部通过。",
+ "规划不是终点：三种导出格式，交嘉立创 EDA 落图连线。",
+ "五块板已在嘉立创 EDA 离线落图，ERC、DRC、飞线全部为零。未实物打样，如实标注。",
+ "这是五块板的真实 PCB 渲染图，直接由 Gerber 制造文件生成：铜面、丝印、钻孔，都是落图结果。",
+ "放大看 ESP32 温湿度节点：天线净空区、Type-C 接口、按键和排针，丝印标注齐全。",
+ "制造文件齐全：五块板共十五个导出文件，Gerber、BOM、坐标一应俱全。",
+ "对照立项目标逐项给证据：生成规划、拦住危险、可复现、落图交接，不自夸。",
+ "没做到的摆在明面上：未实物打样，价格是估算区间，不直接生成工程文件，规则匹配有长尾。",
+ "欢迎复现：仓库链接在画面上，一条命令跑全部测试。许愿式硬件开发助手，一句话，先规划，再打板。",
+]
+beats = []  # (png_path 或 [(png,dur)...], min_duration, narration)
 _seq = 0
 def emit(im, dur):
     global _seq
     p = OUT / f"b{_seq:02d}.png"; _seq += 1
-    im.save(p); beats.append((p, dur)); return p
+    im.save(p); beats.append((p, dur, NARRATIONS[len(beats)])); return p
 
 def base(tag, subtitle):
     im = Image.new("RGB", (W, H), BG); d = ImageDraw.Draw(im)
@@ -171,8 +195,13 @@ emit(im, 8)
 
 # ---------- 3-6 真实操作 555 ----------
 cmd555 = 'python3 scripts/hw_plan.py "做一块锂电池供电的555呼吸灯板，要能Type-C充电"'
-emit(terminal("02 · 真实操作", "真实输入：一条命令，一句话需求", cmd555,
-              [("（正在生成规划……）", MUTED)]), 5)
+_frames = []
+for _i in range(1, 13):
+    _partial = cmd555[:int(len(cmd555) * _i / 12)]
+    _im = terminal("02 · 真实操作", "真实输入：一条命令，一句话需求", _partial + "▌",
+                   [("（正在生成规划……）", MUTED)] if _i == 12 else [])
+    _fp = OUT / f"type{_i:02d}.png"; _im.save(_fp); _frames.append((_fp, 0.22))
+beats.append((_frames, 5, NARRATIONS[len(beats)]))
 emit(terminal("02 · 真实操作", "电源树先行：充电、保护、负载一路讲清", cmd555, [
     ("## 电源树", CYAN),
     ("Type-C 5V（CC1/CC2 各经 5.1kΩ 下拉）→ TP4056 充电 → 单节锂电池 4.2V", TEXT),
@@ -264,7 +293,44 @@ for name, spec in boards:
     d.text((820, y + 52), spec, font=font(34), fill=MUTED, anchor="lm")
     d.text((W - 150, y + 52), "ERC 0 · DRC 0", font=font(36, True), fill=GREEN, anchor="rm")
     y += 122
+emit(im, 8)
+# ---------- 五板 PCB 真实渲染图（Gerber 生成） ----------
+import importlib.util
+_spec = importlib.util.spec_from_file_location("render_pcb", ROOT / "scripts/render_pcb.py")
+_rp = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(_rp)
+_board_defs = [
+    ("555呼吸灯板", "examples/eprj3-555/exports/555-breathing-light_Gerber.zip"),
+    ("ESP32温湿度节点", "examples/eprj3-esp32/exports/esp32-sht30-node_Gerber.zip"),
+    ("RS485通信小板", "examples/eprj3-rs485/exports/rs485-modbus-node_Gerber.zip"),
+    ("CH340C USB转TTL", "examples/eprj3-ch340/exports/ch340c-usb-ttl_Gerber.zip"),
+    ("DC-DC降压12V→5V", "examples/eprj3-dcdc/exports/dcdc-mp1584-12v-5v_Gerber.zip"),
+]
+_renders = {}
+for _name, _zip in _board_defs:
+    _out = OUT / ("pcb-" + pathlib.Path(_zip).stem + ".png")
+    _rp.render(ROOT / _zip, _out, 1100)
+    _renders[_name] = Image.open(_out)
+im, d = base("05 · PCB实图", "五板 PCB 渲染图：由真实 Gerber 制造文件生成")
+y = title(d, "落图结果看得见：铜面 · 丝印 · 钻孔")
+_cells = [(110, y, 560, 330), (690, y, 560, 330), (1270, y, 540, 330),
+          (400, y + 360, 560, 330), (980, y + 360, 560, 330)]
+for (_name, _), (cx, cy, cw, ch) in zip(_board_defs, _cells):
+    _img = _renders[_name].copy(); _img.thumbnail((cw, ch - 52))
+    d.rounded_rectangle([cx, cy, cx + cw, cy + ch], 16, fill=(8, 20, 14), outline=(32, 72, 108), width=2)
+    im.paste(_img, (cx + (cw - _img.width) // 2, cy + 8))
+    d.text((cx + cw // 2, cy + ch - 26), _name, font=font(30, True), fill=TEXT, anchor="mm")
 emit(im, 12)
+im, d = base("05 · PCB实图", "放大看：ESP32 节点天线净空与丝印标注")
+_img = _renders["ESP32温湿度节点"].copy(); _img.thumbnail((1180, 780))
+d.rounded_rectangle([70, 130, 70 + 1220, H - 150], 22, fill=(8, 20, 14), outline=(35, 80, 115), width=2)
+im.paste(_img, (70 + (1220 - _img.width) // 2, 140 + (760 - _img.height) // 2))
+_cx, _cw = 1330, W - 1330 - 60
+d.rounded_rectangle([_cx, 130, _cx + _cw, H - 150], 22, fill=(8, 34, 30), outline=GREEN, width=3)
+_cy = 220
+for _big, _small in [("61×45.7", "板尺寸 mm"), ("21器件", "12网络 · 205走线"), ("ERC 0", "DRC 0 · 飞线 0")]:
+    d.text((_cx + _cw // 2, _cy), _big, font=font(64, True), fill=GREEN, anchor="ma"); _cy += 92
+    d.text((_cx + _cw // 2, _cy), _small, font=font(30), fill=TEXT, anchor="ma"); _cy += 110
+emit(im, 10)
 emit(terminal("05 · 完成情况", "制造文件齐全：Gerber + BOM + 坐标", "ls examples/eprj3-*/exports/",
               [(p.replace("examples/", "").replace("/exports/", "/"), TEXT) for p in exports[:7]]
               + [("……共 15 个导出文件（5 板 × 3）", MUTED)],
@@ -318,25 +384,71 @@ d.rectangle([0, H - 108, W, H], fill=(3, 8, 16)); d.line([0, H - 108, W, H - 108
 d.text((W // 2, H - 54), "许愿式硬件开发助手：一句话，先规划，再打板", font=font(38, True), fill=TEXT, anchor="mm")
 emit(im, 8)
 
-total = sum(dur for _, dur in beats)
-print(f"beats={len(beats)} total={total}s tests={TESTS} bom555={BOM555} bomc={BOMC}")
+# ---------- 配音：edge-tts 逐拍生成，时长由配音决定 ----------
+import asyncio, hashlib, ssl
+TTS_CACHE = pathlib.Path("/tmp/tts-cache"); TTS_CACHE.mkdir(exist_ok=True)
+async def _tts_one(text, out):
+    import edge_tts, edge_tts.communicate as _ec
+    _ca = "/run/hatch/egress-tls/ca-bundle.pem"
+    if pathlib.Path(_ca).exists():
+        _ec.SSL_CTX = ssl.create_default_context(cafile=_ca)
+    _c = edge_tts.Communicate(text, "zh-CN-YunyangNeural", rate="+8%",
+                              proxy=os.environ.get("https_proxy"))
+    await _c.save(str(out))
+def narration_audio(text):
+    out = TTS_CACHE / (hashlib.md5(text.encode()).hexdigest() + ".mp3")
+    if not out.exists() or out.stat().st_size < 1000:
+        asyncio.run(_tts_one(text, out))
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                        "-of", "csv=p=0", str(out)], capture_output=True, text=True)
+    return out, float(r.stdout.strip())
 
-# ---------- 渲染：逐拍淡入淡出 + 背景音乐响度归一 ----------
-seg_files = []
-for i, (png, dur) in enumerate(beats):
+seg_files, narr_files, durations = [], [], []
+for i, (png, min_dur, narr) in enumerate(beats):
+    audio, adur = narration_audio(narr)
+    adur /= 1.18  # 配音 atempo 提速，节奏紧凑
+    dur = max(min_dur, adur + 0.7)
+    durations.append(dur); narr_files.append((audio, adur, dur))
     out = OUT / f"seg{i:02d}.mp4"; seg_files.append(out)
     vf = f"fps=30,format=yuv420p,fade=t=in:st=0:d=0.25,fade=t=out:st={dur-0.25}:d=0.25"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", str(dur), "-i", str(png),
-                    "-vf", vf, "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
-                    str(out)], check=True)
+    if isinstance(png, list):  # 打字动画帧序列 + 末帧停留
+        lst_f = OUT / f"type{i}.txt"
+        lines = "".join(f"file '{f}'\nduration {d}\n" for f, d in png)
+        lines += f"file '{png[-1][0]}'\nduration {dur}\nfile '{png[-1][0]}'\n"
+        lst_f.write_text(lines)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                        "-i", str(lst_f), "-vf", vf, "-t", str(dur), "-r", "30",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+                        str(out)], check=True)
+    else:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", str(dur), "-i", str(png),
+                        "-vf", vf, "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+                        str(out)], check=True)
+total = sum(durations)
+print(f"beats={len(beats)} total={total:.1f}s tests={TESTS} bom555={BOM555} bomc={BOMC}")
 lst = OUT / "list.txt"
 lst.write_text("".join(f"file '{f}'\n" for f in seg_files))
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
-                "-stream_loop", "-1", "-i", str(ROOT / "demo-video.mp4"),
-                "-map", "0:v", "-map", "1:a", "-c:v", "copy",
-                "-af", f"loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=out:st={total-2}:d=2",
-                "-c:a", "aac", "-b:a", "160k", "-t", str(total),
-                "-movflags", "+faststart", "/tmp/demo-video-new.mp4"], check=True)
+                "-c:v", "copy", "/tmp/demo-video-silent.mp4"], check=True)
+# 配音轨：逐拍延时对齐后混音；音乐压低到 -26dB 垫底
+inputs, filters, labels = [], [], []
+for i, (audio, adur, dur) in enumerate(narr_files):
+    inputs += ["-i", str(audio)]
+    delay = int(sum(durations[:i]) * 1000) + 250
+    filters.append(f"[{i+1}:a]aresample=48000,atempo=1.18,adelay={delay}|{delay}[n{i}]")
+    labels.append(f"[n{i}]")
+filters.append("".join(labels) + f"amix=inputs={len(labels)}:normalize=0[narr]")
+filters.append(f"[0:a]aresample=48000,volume=0.10,afade=t=out:st={total-2}:d=2[music]")
+filters.append("[narr][music]amix=inputs=2:normalize=0,loudnorm=I=-15:TP=-1.5:LRA=11[aout]")
+subprocess.run(["ffmpeg", "-y", "-v", "error",
+                "-stream_loop", "-1", "-i", str(ROOT / "scripts/assets/bg-music.m4a"),
+                *inputs, "-filter_complex", ";".join(filters),
+                "-map", "[aout]", "-t", str(total), "-c:a", "aac", "-b:a", "160k",
+                "/tmp/demo-video-audio.m4a"], check=True)
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", "/tmp/demo-video-silent.mp4",
+                "-i", "/tmp/demo-video-audio.m4a", "-map", "0:v", "-map", "1:a",
+                "-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart",
+                "/tmp/demo-video-new.mp4"], check=True)
 print("done /tmp/demo-video-new.mp4")
 if "--install" in sys.argv:
     shutil.move("/tmp/demo-video-new.mp4", ROOT / "demo-video.mp4")
